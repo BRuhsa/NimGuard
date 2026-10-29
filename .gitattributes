@@ -1,0 +1,10 @@
+# Sensible text normalization and binary-file handling.
+# Normalize all text files to LF on checkout, CRLF on commit (Windows).
+* text=auto eol=lf
+
+# License and documentation: plain text, always normalized.
+LICENSE text
+*.md text
+*.txt text
+
+# Avoid unnecessary binary rules; none needed at this stage.

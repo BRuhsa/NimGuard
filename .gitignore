@@ -1,0 +1,53 @@
+# Operating system
+.DS_Store
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Environment and secrets
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+secrets/
+*.secret
+
+# IDE and editor
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.project
+.classpath
+.settings/
+*.code-workspace
+
+# Build outputs and caches (language-agnostic)
+build/
+dist/
+out/
+target/
+*.exe
+*.dll
+*.so
+*.dylib
+*.pyc
+__pycache__/
+*.egg-info/
+
+# Nim (uncomment / adjust if this project adopts the Nim language)
+# nimcache/
+# .nimble/
+
+# Package manager lockfiles and caches are intentionally NOT ignored.
+# Lockfiles and required configuration must remain tracked.
