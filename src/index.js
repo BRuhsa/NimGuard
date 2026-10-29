@@ -1,5 +1,5 @@
 /**
- * NIM Guard — application entry point.
+ * nimvidia-limiter — application entry point.
  *
  * Wires together configuration, logging, metrics, scheduler, adaptive control,
  * upstream client, and proxy server. Handles graceful shutdown and optional

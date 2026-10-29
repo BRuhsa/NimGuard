@@ -1,8 +1,8 @@
-# Architecture — NIM Guard
+# Architecture — nimvidia-limiter
 
 ## Overview
 
-`nimguard` is a lightweight, local HTTP proxy that sits between coding agents
+`nimvidia-limiter` is a lightweight, local HTTP proxy that sits between coding agents
 (and other OpenAI-compatible clients) and the NVIDIA NIM hosted API. Its sole
 responsibility is to pace and shape outbound requests so a coding agent can
 operate reliably within a limited API request budget (assumed 40 RPM by

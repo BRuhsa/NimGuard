@@ -2,7 +2,7 @@
 
 ## Stack selection: Node.js (stdlib-only)
 
-**Decision:** Implement `nimguard` in Node.js using only the standard library
+**Decision:** Implement `nimvidia-limiter` in Node.js using only the standard library
 (`http`, `fetch`, `node:test`, `node:assert`, etc.). No external runtime
 dependencies.
 

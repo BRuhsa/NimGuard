@@ -1,13 +1,13 @@
 # nimvidia-limiter
 
-Rate-limit-aware local API proxy for NVIDIA NIM hosted API. `nimguard` sits between coding agents
+Rate-limit-aware local API proxy for NVIDIA NIM hosted API. `nimvidia-limiter` sits between coding agents
 (and other OpenAI-compatible clients) and NVIDIA NIM, pacing outbound requests so a coding agent can
 operate reliably within a limited API request budget without exhausting it or triggering unnecessary
 HTTP 429 throttling.
 
 ## Project purpose and current status
 
-`nimguard` (NIM Guard) is a lightweight local middleware service that controls request dispatch
+`nimvidia-limiter` is a lightweight local middleware service that controls request dispatch
 before requests reach NVIDIA NIM. It enforces a configurable request budget (assumed 40 RPM by
 default), smooths bursts, respects a concurrency ceiling, handles HTTP 429 with bounded retries and
 cooldowns, and adaptively adjusts the effective rate based on upstream throttling signals.

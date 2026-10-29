@@ -22,7 +22,7 @@ secrets/
 *.secret
 
 # Application state / persistence
-nimguard-state.json
+nimvidia-limiter-state.json
 *.sqlite
 *.sqlite3
 .db

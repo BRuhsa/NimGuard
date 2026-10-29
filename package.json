@@ -1,5 +1,5 @@
 {
-  "name": "nimguard",
+  "name": "nimvidia-limiter",
   "version": "0.1.0",
   "description": "Rate-limit-aware local API proxy for NVIDIA NIM hosted API",
   "main": "src/index.js",

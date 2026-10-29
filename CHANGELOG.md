@@ -9,7 +9,7 @@ project adheres to Semantic Versioning where applicable.
 
 ### Added
 
-- NIM Guard MVP: rate-limit-aware local API proxy for NVIDIA NIM
+- nimvidia-limiter MVP: rate-limit-aware local API proxy for NVIDIA NIM
   - `src/config.js` — configuration loading and validation
   - `src/logger.js` — structured JSON logging (no secrets/prompts)
   - `src/scheduler.js` — rolling-window rate limiter, concurrency gate,
