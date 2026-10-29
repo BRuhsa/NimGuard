@@ -1,0 +1,23 @@
+{
+  "name": "nimguard",
+  "version": "0.1.0",
+  "description": "Rate-limit-aware local API proxy for NVIDIA NIM hosted API",
+  "main": "src/index.js",
+  "type": "module",
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node src/index.js",
+    "test": "node --test",
+    "test:coverage": "node --test --experimental-test-coverage",
+    "lint": "node --check src/*.js tests/*.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/BRuhsa/nimvidia-limiter.git"
+  },
+  "license": "GPL-3.0-or-later",
+  "devDependencies": {}
+}
