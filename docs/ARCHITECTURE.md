@@ -25,25 +25,40 @@ default) without exhausting it or triggering unnecessary HTTP 429 throttling.
 ## Module boundaries
 
 ```
+cli.js          Argument parsing and usage text (--help, --version, log format).
 config.js       Load + validate configuration from env / .env / config file.
-logger.js       Structured JSON logging to stdout; never logs secrets/prompts.
+logger.js       Structured logging to stdout: readable text on a terminal,
+                JSON when piped; never logs secrets/prompts.
 metrics.js      In-process counters/gauges for observability endpoint.
 scheduler.js    Central request scheduler: rolling-window rate limiter,
                 bounded FIFO queue, concurrency gate.
 retry.js        Retry policy, 429 cooldown, bounded exponential backoff + jitter.
 adaptive.js     Conservative adaptive rate control (lower after 429, raise
                 slowly after success).
-upstream.js     HTTP client that forwards requests to NVIDIA NIM.
-proxy.js        HTTP server: OpenAI-compatible chat/completions passthrough,
-                streaming, status endpoint.
+upstream.js     HTTP client that forwards requests to NVIDIA NIM (header
+                filtering, path normalization, error normalization).
+metrics.js      In-process counters/gauges for the observability endpoint.
+persistence.js  Optional state persistence (JSON).
+proxy.js        HTTP server — the HTTP surface only: routing (status endpoint,
+                local answers including version-only paths such as /v1) and
+                hand-off to the request pipeline.
+request.js      Per-request pipeline: schedule, buffer body, dispatch with
+                retries, normalize error bodies, forward. Owns RequestRun,
+                which settles each
+                request's slot and metrics exactly once (from a `finally`),
+                so attempts = completions + failures + abandoned holds by
+                construction.
+response.js     Response primitives: JSON replies and upstream streaming.
 index.js        Entry point: wire modules together, graceful shutdown.
 ```
 
 ## Data flow
 
 1. Client sends an OpenAI-compatible request to `http://127.0.0.1:8765/...`.
-2. `proxy.js` validates the request, extracts headers, and hands the upstream
-   call to `scheduler.js`.
+2. `proxy.js` routes the request (status endpoint; local answers for browser
+   noise, malformed URLs, and paths that address only the version prefix such
+   as `/v1`) and hands API requests to `request.js`, which schedules the
+   dispatch via `scheduler.js` and buffers the body for retries.
 3. `scheduler.js` checks the concurrency gate (max in-flight). If full, the
    request enters the bounded FIFO queue.
 4. The rolling-window rate limiter determines when a dispatch slot is available
@@ -54,7 +69,11 @@ index.js        Entry point: wire modules together, graceful shutdown.
 7. On success, `adaptive.js` may gradually raise the rate back toward the
    target.
 8. The response (streaming or non-streaming) is streamed back to the client,
-   preserving status codes, headers, and body chunks.
+   preserving status codes, headers, and body chunks. Error responses are
+   first normalized to an OpenAI-shaped `{"error": {...}}` JSON body when
+   upstream returns one clients cannot parse — plain text, mislabeled JSON,
+   or RFC 7807 `problem+json` (all observed from NIM). Success bodies are
+   never touched.
 9. `metrics.js` records attempts, completions, failures, 429s, retries, latency.
 
 ## Concurrency model
@@ -65,6 +84,9 @@ index.js        Entry point: wire modules together, graceful shutdown.
 - Rate limiting and concurrency control are separate concerns: the rate limiter
   governs *how often* requests may dispatch; the concurrency gate governs *how
   many* may be in flight at once.
+- A queued request carries a client-disconnect signal: when its client goes
+  away, the entry is removed immediately, so it neither holds a queue slot (or
+  live requests would be rejected with 503) nor consumes a dispatch tick.
 
 ## Rate limiting algorithm
 
@@ -79,7 +101,8 @@ Rolling fixed window over the last 60 seconds:
 ## Adaptive control
 
 - Start at configured target RPM.
-- Hard ceiling = assumed upstream RPM ceiling (never exceed).
+- Hard ceiling = effective ceiling = `ASSUMED_RPM_CEILING * (1 - SAFETY_MARGIN)`
+  (never exceed; with the defaults 40 * 0.75 = 30 RPM).
 - Repeated 429s reduce the effective rate multiplicatively.
 - Sustained successes increase it gradually, bounded by the configured maximum.
 - Never guarantees avoidance of provider throttling; it is a best-effort
@@ -87,10 +110,14 @@ Rolling fixed window over the last 60 seconds:
 
 ## Observability
 
-- Structured JSON logs (`level`, `msg`, and selected safe fields only).
+- Structured JSON logs (`level`, `msg`, and selected safe fields only), or
+  the same records as readable text lines on an interactive terminal
+  (`LOG_FORMAT`, `--text`/`--json`).
 - `GET /_/status` returns current configuration, rate state, queue depth,
-  active requests, counters (attempts, completions, failures, 429s, retries),
-  latency, and cooldown status.
+  active requests, counters (attempts, completions, failures, abandoned, 429s,
+  retries, queue rejections), latency, and cooldown status. Every attempted
+  request is accounted for exactly once: attempts = completions + failures +
+  abandoned.
 - No authorization headers, API keys, or prompt contents are logged by default.
 
 ## Security

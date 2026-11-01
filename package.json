@@ -9,7 +9,7 @@
     "dev": "node src/index.js",
     "test": "node --test",
     "test:coverage": "node --test --experimental-test-coverage",
-    "lint": "node --check src/*.js tests/*.js"
+    "lint": "node scripts/check-syntax.js"
   },
   "engines": {
     "node": ">=18"

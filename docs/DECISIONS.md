@@ -25,6 +25,37 @@ proxy. Native `fetch` supports streaming responses, which the proxy needs.
 
 **Status:** In effect.
 
+## Error responses are normalized to the OpenAI shape at the boundary
+
+**Decision:** Every error the client receives carries an OpenAI-shaped
+`{"error": {"message", "type", "param", "code"}}` JSON body: errors the
+proxy generates itself (404s, queue-full 503, scheduler 500) and upstream
+errors whose bodies an OpenAI SDK cannot read (plain text, JSON mislabeled
+as `text/plain`, RFC 7807 `problem+json`). Success bodies, and upstream
+errors already in the right shape, are forwarded byte-for-byte.
+
+**Context:** Real clients going through this proxy surfaced failures as
+unparseable or empty messages: NIM serves Go's plain-text `404 page not
+found`, serves valid JSON errors with `content-type: text/plain`, and serves
+account/model problems as `problem+json` with no `error` object. Requests to
+the bare version prefix (`/v1`) were additionally forwarded upstream,
+spending a slot and a round trip on a guaranteed 404.
+
+**Alternatives considered:**
+- Forward upstream error bodies verbatim: faithful, but leaves SDKs with no
+  `error.message` to show the user (the observed failure).
+- Allowlist upstream routes: would break the passthrough design as NVIDIA
+  adds endpoints; only the version-prefix case is provably never a resource.
+
+**Consequences and trade-offs:**
+- The proxy rewrites error bodies; upstream headers (request ids,
+  `Retry-After`) are preserved, success responses are never touched.
+- Error bodies are buffered rather than streamed; they are small by nature.
+- A hypothetical upstream that serves the bare version path would be
+  unreachable; none does (verified against NIM).
+
+**Status:** In effect.
+
 ## Rate limiting algorithm: rolling fixed window + interval pacing
 
 **Decision:** Use a rolling 60-second window tracking dispatch timestamps,

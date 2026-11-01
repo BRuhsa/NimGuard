@@ -13,6 +13,7 @@ export class Metrics {
     this.status429 = 0;
     this.retries = 0;
     this.queueRejections = 0;
+    this.abandoned = 0;
     this.latencyMs = []; // rolling sample
     this.maxLatencySamples = 200;
     this.startTime = Date.now();
@@ -44,6 +45,34 @@ export class Metrics {
     this.queueRejections++;
   }
 
+  /**
+   * Count a request the client walked away from after it was attempted.
+   * Without this, `attempts` could never be reconciled against completions
+   * and failures.
+   */
+  recordAbandoned() {
+    this.abandoned++;
+  }
+
+  /**
+   * Restore counters and latency samples from a persisted snapshot.
+   * Only data fields are copied: snapshot() also contains derived values whose
+   * names collide with Metrics methods (averageLatencyMs, uptimeMs), and
+   * assigning those would break later snapshot() calls.
+   * @param {object} snapshot
+   */
+  restore(snapshot) {
+    if (!snapshot || typeof snapshot !== 'object') return;
+    for (const key of ['attempts', 'completions', 'failures', 'status429', 'retries', 'queueRejections', 'abandoned']) {
+      if (Number.isFinite(snapshot[key])) this[key] = snapshot[key];
+    }
+    if (Array.isArray(snapshot.recentLatencyMs)) {
+      this.latencyMs = snapshot.recentLatencyMs
+        .filter((value) => Number.isFinite(value))
+        .slice(-this.maxLatencySamples);
+    }
+  }
+
   _addLatency(ms) {
     this.latencyMs.push(ms);
     if (this.latencyMs.length > this.maxLatencySamples) {
@@ -73,6 +102,7 @@ export class Metrics {
       status429: this.status429,
       retries: this.retries,
       queueRejections: this.queueRejections,
+      abandoned: this.abandoned,
       averageLatencyMs: this.averageLatencyMs(),
       recentLatencyMs: this.recentLatencyMs(),
       uptimeMs: this.uptimeMs(),

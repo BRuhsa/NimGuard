@@ -7,7 +7,8 @@
  */
 
 import { loadDotEnv, loadConfig } from './config.js';
-import { child } from './logger.js';
+import { child, logFormat } from './logger.js';
+import { parseArgs, usage, readVersion } from './cli.js';
 import { Metrics } from './metrics.js';
 import { Scheduler } from './scheduler.js';
 import { AdaptiveRateController } from './adaptive.js';
@@ -17,6 +18,39 @@ import { createProxy } from './proxy.js';
 import { loadState, saveState } from './persistence.js';
 
 const logger = child({ component: 'app' });
+const VERSION = readVersion();
+
+/**
+ * Human-readable startup summary, printed once the server is listening and
+ * only when logs are in text mode (JSON output stays machine-parseable).
+ * @param {object} config
+ */
+function printBanner(config) {
+  const wildcard = config.listenHost === '0.0.0.0' || config.listenHost === '::';
+  const host = wildcard ? '127.0.0.1' : config.listenHost;
+  const origin = `http://${host}:${config.listenPort}`;
+  const lines = [
+    '',
+    `nimvidia-limiter v${VERSION} — rate-limit proxy for NVIDIA NIM`,
+    '',
+    `  Endpoint      ${origin}/v1`,
+    `  Status        ${origin}/_/status`,
+    `  Upstream      ${config.baseUrl}`,
+    `  Rate budget   ${config.targetRpm} RPM target / ${config.effectiveRpmCeiling} effective ` +
+      `ceiling (${config.assumedRpmCeiling} assumed − ${Math.round(config.safetyMargin * 100)}% margin) · ` +
+      `${config.maxInFlight} in flight · queue ${config.maxQueued}`,
+    '  API key       configured (injected upstream; never logged)',
+    `  Logging       ${logFormat()} at ${config.logLevel} — pass --json for one JSON object per line`,
+    `  Persistence   ${config.persistenceEnabled ? config.persistencePath : 'disabled'}`,
+    '',
+    '  Point your client at the Endpoint above:',
+    `  base URL ${origin}/v1, API key any non-empty placeholder.`,
+    '',
+    '  Press Ctrl+C to stop.',
+    '',
+  ];
+  process.stdout.write(lines.join('\n'));
+}
 
 /**
  * Build all runtime components from configuration.
@@ -33,7 +67,9 @@ function buildComponents(config) {
   });
   const adaptive = new AdaptiveRateController({
     targetRpm: config.targetRpm,
-    maxRpm: config.assumedRpmCeiling,
+    // The safety margin keeps the effective rate below the assumed quota, so
+    // the adaptive controller may only raise the rate up to that ceiling.
+    maxRpm: config.effectiveRpmCeiling ?? config.assumedRpmCeiling,
   });
   const upstream = new UpstreamClient({
     baseUrl: config.baseUrl,
@@ -61,7 +97,7 @@ async function restoreState(persistencePath, metrics, adaptive) {
   try {
     const state = await loadState(persistencePath);
     if (!state) return;
-    if (state.metrics) Object.assign(metrics, state.metrics);
+    if (state.metrics) metrics.restore(state.metrics);
     if (state.adaptive) Object.assign(adaptive, state.adaptive);
     logger.info({ event: 'state_restored', source: persistencePath });
   } catch (err) {
@@ -72,6 +108,28 @@ async function restoreState(persistencePath, metrics, adaptive) {
 }
 
 async function main() {
+  const opts = parseArgs(process.argv.slice(2));
+
+  // Informational flags work without a valid .env or configuration.
+  if (opts.help) {
+    process.stdout.write(usage());
+    return;
+  }
+  if (opts.version) {
+    process.stdout.write(VERSION + '\n');
+    return;
+  }
+  if (opts.unknown.length > 0) {
+    const plural = opts.unknown.length > 1 ? 's' : '';
+    console.error(`Unknown option${plural}: ${opts.unknown.join(', ')}`);
+    console.error('Run `node src/index.js --help` to see the available options.');
+    process.exit(1);
+  }
+
+  // Flags win over LOG_FORMAT in .env, so `npm start -- --json` is predictable.
+  if (opts.json) process.env.LOG_FORMAT = 'json';
+  else if (opts.text) process.env.LOG_FORMAT = 'text';
+
   // Load .env if present (optional; does not override existing env vars).
   loadDotEnv('.env');
 
@@ -79,13 +137,21 @@ async function main() {
   try {
     config = loadConfig();
   } catch (err) {
-    console.error(`Configuration error: ${err.message}`);
+    console.error('\n' + err.message + '\n');
+    console.error('Fix: copy .env.example to .env, set NIM_API_KEY, then run `npm start` again.');
+    console.error('     `node src/index.js --help` lists every setting.\n');
     process.exit(1);
+  }
+
+  // Suspicious-but-legal key shapes (see config.js): surface them before the
+  // first request rather than as an opaque gateway error later.
+  for (const warning of config.warnings ?? []) {
+    logger.warn({ event: 'config_warning', warning });
   }
 
   logger.info({
     event: 'starting',
-    version: '0.1.0',
+    version: VERSION,
     listen: `${config.listenHost}:${config.listenPort}`,
     upstream: config.baseUrl,
     targetRpm: config.targetRpm,
@@ -104,6 +170,23 @@ async function main() {
       event: 'listening',
       address: `${config.listenHost}:${config.listenPort}`,
     });
+    if (logFormat() === 'text') printBanner(config);
+  });
+
+  // Startup failures would otherwise crash as an unhandled 'error' event.
+  server.on('error', (err) => {
+    if (err.code === 'EADDRINUSE') {
+      console.error(`\nPort ${config.listenPort} is already in use on ${config.listenHost}.`);
+      console.error('Stop the other process, or set LISTEN_PORT in .env to a free port.\n');
+      process.exit(1);
+    }
+    if (err.code === 'EACCES') {
+      console.error(`\nPermission denied binding ${config.listenHost}:${config.listenPort}.`);
+      console.error('Choose a port above 1024 via LISTEN_PORT in .env.\n');
+      process.exit(1);
+    }
+    logger.error({ event: 'listen_failed', error: err });
+    process.exit(1);
   });
 
   let shuttingDown = false;

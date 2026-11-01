@@ -92,8 +92,11 @@ export class AdaptiveRateController {
    * @returns {number}
    */
   applyTo(scheduler) {
-    // Recompute interval from effective RPM while preserving window & concurrency.
-    const windowMs = 60000;
+    // Recompute interval from effective RPM while preserving the scheduler's
+    // own window & concurrency. Using a hardcoded 60000 here desynchronized
+    // targetRatePerWindow from windowMs for any non-default window, which
+    // silently discarded the rolling-window budget.
+    const windowMs = scheduler.windowMs ?? 60000;
     scheduler.targetRatePerWindow = Math.max(1, Math.round((this.effectiveRpm * windowMs) / 60000));
     scheduler.targetIntervalMs = windowMs / scheduler.targetRatePerWindow;
     return this.effectiveRpm;

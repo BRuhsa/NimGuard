@@ -92,9 +92,18 @@ export function backoffMs(attempt, { base = 1000, max = 30000, jitter = 0.2 } = 
  * @param {number} params.maxRetries
  * @param {object|null} params.response - upstream response (if any)
  * @param {Error|null} params.error - upstream error (if any)
+ * @param {number} [params.baseBackoffMs=1000] - configured backoff base
+ * @param {number} [params.maxBackoffMs=30000] - configured backoff ceiling
  * @returns {object} { retryable: boolean, delayMs: number, reason: string }
  */
-export function decideRetry({ attempt, maxRetries, response, error }) {
+export function decideRetry({
+  attempt,
+  maxRetries,
+  response,
+  error,
+  baseBackoffMs = 1000,
+  maxBackoffMs = 30000,
+}) {
   if (attempt >= maxRetries) {
     return { retryable: false, delayMs: 0, reason: 'max retries exceeded' };
   }
@@ -119,7 +128,7 @@ export function decideRetry({ attempt, maxRetries, response, error }) {
   }
 
   // Bounded exponential backoff with jitter.
-  const delay = backoffMs(attempt, { base: 1000, max: 30000 });
+  const delay = backoffMs(attempt, { base: baseBackoffMs, max: maxBackoffMs });
   const reason = response
     ? `retryable status ${response.statusCode}`
     : `transient error ${error && error.code ? error.code : error && error.message ? 'error' : 'unknown'}`;

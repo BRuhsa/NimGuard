@@ -61,6 +61,16 @@ describe('adaptive rate control', () => {
     assert.ok(sched.targetIntervalMs > 0);
   });
 
+  test('applies to scheduler respecting a non-default window', () => {
+    const c = new AdaptiveRateController({ targetRpm: 30, maxRpm: 40 });
+    // A hardcoded 60000 here used to overwrite targetRatePerWindow with a
+    // value computed for the wrong window, discarding the window budget.
+    const sched = { targetRatePerWindow: 0, targetIntervalMs: 0, windowMs: 1000 };
+    c.applyTo(sched);
+    assert.strictEqual(sched.targetRatePerWindow, 1); // 30 RPM over 1 s → round(0.5)
+    assert.strictEqual(sched.targetIntervalMs, 1000);
+  });
+
   test('snapshot is observable', () => {
     const c = new AdaptiveRateController({ targetRpm: 30, maxRpm: 40 });
     const snap = c.snapshot();

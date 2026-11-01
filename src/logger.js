@@ -1,16 +1,41 @@
 /**
- * Structured JSON logger.
+ * Structured logger with two output formats.
  *
- * Emits one JSON object per line to stdout. Sensitive fields (authorization
- * headers, API keys, prompt contents) are intentionally never logged by
- * default.
+ * - `json`: one JSON object per line (files, CI, log shippers).
+ * - `text`: human-readable lines for an interactive terminal.
+ *
+ * The default is `text` on a TTY and `json` otherwise; override with
+ * LOG_FORMAT=json|text or the --json/--text flags. Sensitive fields
+ * (authorization headers, API keys, prompt contents) are intentionally never
+ * logged by default.
  */
 
 const LEVELS = { debug: 0, info: 1, warn: 2, error: 3 };
-const LOG_LEVEL = (process.env.LOG_LEVEL || 'info').toLowerCase();
-const MIN_LEVEL = LEVELS[LOG_LEVEL] !== undefined ? LEVELS[LOG_LEVEL] : LEVELS.info;
+
+/**
+ * Resolve the minimum level at call time. LOG_LEVEL is read when logging
+ * rather than at import, because .env is loaded after the modules load.
+ * @returns {number}
+ */
+function minLevel() {
+  const configured = (process.env.LOG_LEVEL || 'info').toLowerCase();
+  return LEVELS[configured] !== undefined ? LEVELS[configured] : LEVELS.info;
+}
 
 const isDev = process.env.NODE_ENV !== 'production';
+
+const LEVEL_COLOR = { debug: '\u001b[90m', info: '\u001b[36m', warn: '\u001b[33m', error: '\u001b[31m' };
+const RESET = '\u001b[0m';
+
+/**
+ * Resolve the active output format.
+ * @returns {'text'|'json'}
+ */
+function logFormat() {
+  const configured = (process.env.LOG_FORMAT || '').toLowerCase();
+  if (configured === 'json' || configured === 'text') return configured;
+  return process.stdout.isTTY ? 'text' : 'json';
+}
 
 function pad(n) {
   return String(n).padStart(2, '0');
@@ -38,13 +63,76 @@ function serialize(err) {
 }
 
 /**
+ * JSON.stringify an arbitrary value without ever throwing.
+ * @param {*} value
+ * @returns {string}
+ */
+function stringify(value) {
+  try {
+    return JSON.stringify(value);
+  } catch (_) {
+    return String(value);
+  }
+}
+
+/**
+ * Render a log record as one human-readable line:
+ * `HH:MM:SS INFO  [component] event key=value ...`
+ * @param {string} level
+ * @param {object} fields
+ * @param {{color?: boolean}} [opts]
+ * @returns {string}
+ */
+function renderText(level, fields = {}, { color = false } = {}) {
+  // Local wall-clock time, formatted directly so output does not depend on
+  // ICU/locale behaviour.
+  const now = new Date();
+  const time = `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+  const label = level.toUpperCase().padEnd(5);
+  const tag = color ? `${LEVEL_COLOR[level] || ''}${label}${RESET}` : label;
+  const scope = fields.component ? ` [${fields.component}]` : '';
+  const event = fields.event ? ` ${fields.event}` : '';
+
+  const parts = [];
+  for (const [key, value] of Object.entries(fields)) {
+    if (key === 'component' || key === 'event' || value === undefined) continue;
+    let text;
+    if (value instanceof Error) {
+      text = value.message;
+    } else if (typeof value === 'string') {
+      text = /[\s"]/.test(value) ? JSON.stringify(value) : value;
+    } else if (typeof value === 'object') {
+      text = stringify(value);
+    } else {
+      text = String(value);
+    }
+    parts.push(`${key}=${text}`);
+  }
+
+  const suffix = parts.length > 0 ? ` ${parts.join(' ')}` : '';
+  return `${time} ${tag}${scope}${event}${suffix}`;
+}
+
+/**
  * Log a structured event.
  * @param {string} level
  * @param {object} fields
  */
 function log(level, fields = {}) {
-  if (LEVELS[level] < MIN_LEVEL) return;
-  const out = { level, timestamp: isoNow(), ...fields };
+  if (LEVELS[level] < minLevel()) return;
+
+  if (logFormat() === 'text') {
+    process.stdout.write(renderText(level, fields, { color: Boolean(process.stdout.isTTY) }) + '\n');
+    return;
+  }
+
+  // Replace Error values with structured, non-throwing representations so a
+  // raw Error never serializes to `{}`.
+  const normalized = {};
+  for (const [key, value] of Object.entries(fields)) {
+    normalized[key] = value instanceof Error ? serialize(value) : value;
+  }
+  const out = { level, timestamp: isoNow(), ...normalized };
   process.stdout.write(JSON.stringify(out) + '\n');
 }
 
@@ -60,4 +148,4 @@ function child(fields = {}) {
   };
 }
 
-export { log, child, LEVELS, MIN_LEVEL };
+export { log, child, LEVELS, minLevel, logFormat, renderText };

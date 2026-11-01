@@ -35,7 +35,34 @@ const FORBIDDEN_RESPONSE_HEADERS = new Set([
   'trailers',
   'transfer-encoding',
   'upgrade',
+  // fetch already decoded the body, so the upstream encoding and byte length
+  // no longer describe what we forward. Passing them on corrupts the body
+  // for the client (and truncates it at content-length).
+  'content-encoding',
+  'content-length',
 ]);
+
+/**
+ * Remove the base URL's own last path segment from a client pathname.
+ *
+ * Clients commonly configure their base URL as .../v1 and also send /v1 as
+ * part of each request path; the prefix must not be duplicated upstream
+ * (https://.../v1/v1/chat/completions). Returns '' when the path addresses
+ * only the version prefix itself (/v1 → '', /v1/ → '/'), which is never a
+ * resource on an OpenAI-compatible server — forwarding it would hit the
+ * upstream root and guarantee a 404.
+ *
+ * @param {string} pathname - request path without query string
+ * @param {string} basePathSegment - last path segment of the base URL ('' if none)
+ * @returns {string}
+ */
+export function stripBasePath(pathname, basePathSegment) {
+  const prefix = '/' + basePathSegment;
+  if (basePathSegment && (pathname === prefix || pathname.startsWith(prefix + '/'))) {
+    return pathname.slice(prefix.length);
+  }
+  return pathname;
+}
 
 export class UpstreamClient {
   /**
@@ -48,6 +75,28 @@ export class UpstreamClient {
     this.baseUrl = baseUrl.replace(/\/+$/, '');
     this.apiKey = apiKey;
     this.requestTimeoutMs = requestTimeoutMs;
+    // Clients commonly configure their base URL including the API version
+    // path (e.g. http://127.0.0.1:8765/v1) and then also send it as part of
+    // each request path. Remember it so the prefix is not duplicated
+    // upstream (https://.../v1/v1/chat/completions).
+    const basePath = new URL(this.baseUrl).pathname.replace(/\/+$/, '');
+    this.basePathSegment = basePath.split('/').filter(Boolean).pop() || '';
+  }
+
+  /**
+   * Join a client request path with the configured base URL without
+   * duplicating the base URL's own last path segment.
+   * @param {string} path - request path, possibly with a query string
+   * @returns {string}
+   */
+  _upstreamPath(path) {
+    const queryIndex = path.indexOf('?');
+    let pathname = queryIndex === -1 ? path : path.slice(0, queryIndex);
+    const search = queryIndex === -1 ? '' : path.slice(queryIndex);
+
+    pathname = stripBasePath(pathname, this.basePathSegment);
+    if (!pathname.startsWith('/')) pathname = '/' + pathname;
+    return pathname + search;
   }
 
   /**
@@ -72,7 +121,7 @@ export class UpstreamClient {
    * @returns {Promise<{ statusCode: number, headers: object, body: NodeJS.ReadableStream, ok: boolean, cancel: Function }>}
    */
   async request({ method, path, headers = {}, body = null }) {
-    const url = this.baseUrl + path;
+    const url = this.baseUrl + this._upstreamPath(path);
 
     const forwardHeaders = {};
     for (const [key, value] of Object.entries(headers)) {
@@ -99,8 +148,13 @@ export class UpstreamClient {
         signal: controller.signal,
         // Node's fetch follows redirects by default; that's fine for NIM.
       };
-      // Node's fetch requires `duplex` when sending a stream body.
-      if (body !== null && body !== undefined) {
+      // Node's fetch requires `duplex` when sending a stream body, and it
+      // rejects a body on GET/HEAD entirely - so omit empty bodies.
+      const hasBody = body !== null && body !== undefined && !(
+        (typeof body === 'string' && body.length === 0) ||
+        (ArrayBuffer.isView(body) && body.byteLength === 0)
+      );
+      if (hasBody) {
         fetchOpts.body = body;
         fetchOpts.duplex = 'half';
       }
@@ -137,6 +191,21 @@ export class UpstreamClient {
         timeoutErr.name = 'TimeoutError';
         timeoutErr.code = 'ETIMEDOUT';
         throw timeoutErr;
+      }
+      // Node's fetch wraps transport failures in `TypeError: fetch failed`
+      // and keeps the coded error on `cause`. The retry policy keys off
+      // `.code`, so a real ECONNREFUSED/ECONNRESET used to arrive
+      // unclassified and was never retried — although the policy explicitly
+      // lists those codes as retryable. Surface the code where the policy
+      // looks for it.
+      if (!err.code && err.cause) {
+        const { cause } = err;
+        if (typeof cause.code === 'string') {
+          err.code = cause.code;
+        } else if (Array.isArray(cause.errors)) {
+          const nested = cause.errors.find((e) => e && typeof e.code === 'string');
+          if (nested) err.code = nested.code;
+        }
       }
       throw err;
     }

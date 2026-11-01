@@ -95,6 +95,47 @@ export function loadConfig() {
   const apiKey = process.env.NIM_API_KEY;
   if (!apiKey || apiKey.includes('your-') || apiKey.includes('placeholder')) {
     errors.push('NIM_API_KEY is required and must be set to a real API key (not a placeholder)');
+  } else if (/^bearer\s+/i.test(apiKey)) {
+    // Observed failure mode: the full "Authorization: Bearer ..." line pasted
+    // into .env. The proxy would inject "Bearer Bearer ..." and NVIDIA's
+    // gateway would fail parsing the token as a JWT.
+    errors.push(
+      'NIM_API_KEY must be the raw key value only — it starts with "Bearer ". ' +
+      'Remove the prefix; the proxy adds it when forwarding.'
+    );
+  } else if (/[\s\u0000-\u001f\u007f]/.test(apiKey)) {
+    errors.push(
+      'NIM_API_KEY must not contain whitespace or control characters ' +
+      '(check for a stray line break or a copied header line)'
+    );
+  } else if (apiKey.includes('://')) {
+    // Observed failure mode: the proxy URL pasted into the key field while
+    // the client's base URL still points at NVIDIA. The URL would reach the
+    // gateway as the bearer token and fail JWT parsing with
+    // "Invalid unsecured/JWS/JWE header: Invalid JSON object".
+    errors.push(
+      'NIM_API_KEY looks like a URL. The proxy endpoint belongs in your client\'s ' +
+      'base URL field (e.g. http://127.0.0.1:8765/v1); NIM_API_KEY must be the raw "nvapi-" key'
+    );
+  }
+
+  // Suspicious-but-legal shapes: fail fast above only for provably-wrong
+  // values; these surface as startup warnings so a paste mistake shows up
+  // before the first request instead of as an opaque gateway error.
+  const warnings = [];
+  if (apiKey && !apiKey.includes('your-') && !apiKey.includes('placeholder')) {
+    if (!apiKey.startsWith('nvapi-')) {
+      warnings.push(
+        'NIM_API_KEY does not start with "nvapi-" — NVIDIA NIM keys do. ' +
+        'Double-check you pasted the key itself, not a URL or a header line.'
+      );
+    }
+    if ((apiKey.match(/\./g) || []).length >= 2) {
+      warnings.push(
+        'NIM_API_KEY looks like a JWT (dot-separated segments). NVIDIA NIM expects ' +
+        'an "nvapi-" key; an OAuth access token will be rejected by the gateway.'
+      );
+    }
   }
 
   const baseUrlRaw = process.env.NIM_BASE_URL || DEFAULTS.NIM_BASE_URL;
@@ -128,8 +169,16 @@ export function loadConfig() {
   const persistenceEnabled = process.env.PERSISTENCE_ENABLED === 'true';
   const persistencePath = process.env.PERSISTENCE_PATH || DEFAULTS.PERSISTENCE_PATH;
 
-  if (targetRpm > assumedCeiling) {
-    errors.push(`TARGET_RPM (${targetRpm}) must not exceed ASSUMED_RPM_CEILING (${assumedCeiling})`);
+  // Safety margin: headroom kept between the effective dispatch ceiling and
+  // the assumed upstream quota. With the defaults (40 ceiling, 0.25 margin)
+  // the effective ceiling is 30 — exactly the default TARGET_RPM.
+  const effectiveRpmCeiling = Math.max(1, Math.floor(assumedCeiling * (1 - safetyMargin)));
+  if (targetRpm > effectiveRpmCeiling) {
+    errors.push(
+      `TARGET_RPM (${targetRpm}) must not exceed the effective ceiling ` +
+      `ASSUMED_RPM_CEILING * (1 - SAFETY_MARGIN) = ${effectiveRpmCeiling} ` +
+      `(ceiling ${assumedCeiling}, safety margin ${safetyMargin})`
+    );
   }
   if (baseBackoffMs > maxBackoffMs && maxBackoffMs > 0) {
     errors.push(`BASE_BACKOFF_MS (${baseBackoffMs}) must not exceed MAX_BACKOFF_MS (${maxBackoffMs})`);
@@ -141,12 +190,14 @@ export function loadConfig() {
 
   return {
     apiKey,
+    warnings,
     baseUrl: baseUrl.href.replace(/\/+$/, ''), // normalize: strip trailing slashes
     listenHost,
     listenPort,
     assumedRpmCeiling: assumedCeiling,
-    targetRpm,
     safetyMargin,
+    effectiveRpmCeiling,
+    targetRpm,
     maxInFlight,
     maxQueued,
     maxRetries,

@@ -28,6 +28,14 @@ class CooldownActiveError extends Error {
   }
 }
 
+class ClientGoneError extends Error {
+  constructor() {
+    super('Client disconnected while the request was queued');
+    this.name = 'ClientGoneError';
+    this.statusCode = 499;
+  }
+}
+
 /**
  * Minimal injectable clock. Defaults to Date.now.
  */
@@ -40,7 +48,8 @@ export class Scheduler {
    * @param {object} opts
    * @param {number} opts.targetRpm - target dispatch rate (requests per minute)
    * @param {number} opts.maxInFlight - max concurrent in-flight requests
-   * @param {number} opts.maxQueued - max queued requests (0 = unbounded-ish; we cap internally)
+   * @param {number} opts.maxQueued - max queued requests (0 = queue disabled:
+   *   reject immediately when no dispatch slot is free)
    * @param {number} [opts.windowMs=60000] - rolling window in ms
    * @param {object} [opts.clock] - { now: () => number } for deterministic tests
    */
@@ -60,7 +69,9 @@ export class Scheduler {
 
     // Queue state (FIFO).
     this.queue = [];
-    this.maxQueuedInternal = maxQueued === 0 ? 10000 : maxQueued; // safety cap if "unbounded"
+    // 0 disables queueing entirely: an arrival with no free slot is rejected
+    // instead of waiting (previously 0 silently meant a 10000-deep queue).
+    this.maxQueuedInternal = this.maxQueued;
 
     // Cooldown state (triggered by 429 / adaptive control).
     this.cooldownUntil = 0;
@@ -73,6 +84,7 @@ export class Scheduler {
       completed: 0,
       failed: 0,
       cooldowns: 0,
+      cancelled: 0,
     };
 
     this._drainHandle = null;
@@ -108,28 +120,73 @@ export class Scheduler {
     return true;
   }
 
-  /** Milliseconds until the next dispatch slot is available (0 if now). */
-  _nextSlotAt() {
+  /**
+   * Milliseconds until the next dispatch could start: the longest of
+   * interval pacing, rolling-window capacity, and cooldown — 0 when a
+   * dispatch would be allowed right now. Concurrency is the caller's
+   * concern (a retry already holds its slot).
+   *
+   * Window capacity matters: when the window is full the oldest token must
+   * fall out first, even if the pacing interval has elapsed. Reporting 0
+   * here (as the previous _nextSlotAt() did) let callers skip pacing on a
+   * full window — the exact hole retries used to slip through.
+   * @returns {number}
+   */
+  msUntilNextSlot() {
     this._evictStale();
-    if (this._now() < this.cooldownUntil) {
-      return this.cooldownUntil - this._now();
+    const now = this._now();
+    let wait = 0;
+    if (this.timestamps.length >= this.targetRatePerWindow) {
+      // A timestamp is evicted only when now > ts + windowMs (see
+      // _evictStale), hence the +1.
+      const oldest = this.timestamps[0];
+      wait = Math.max(wait, oldest + this.windowMs + 1 - now);
     }
-    if (this.timestamps.length === 0) return 0;
-    const last = this.timestamps[this.timestamps.length - 1];
-    const elapsed = this._now() - last;
-    if (elapsed >= this.targetIntervalMs) return 0;
-    return Math.ceil(this.targetIntervalMs - elapsed);
+    if (this.timestamps.length > 0) {
+      const last = this.timestamps[this.timestamps.length - 1];
+      const elapsed = now - last;
+      if (elapsed < this.targetIntervalMs) {
+        wait = Math.max(wait, Math.ceil(this.targetIntervalMs - elapsed));
+      }
+    }
+    if (now < this.cooldownUntil) {
+      wait = Math.max(wait, this.cooldownUntil - now);
+    }
+    return Math.max(0, wait);
+  }
+
+  /**
+   * Spend one rate-budget token now, without taking a concurrency slot.
+   * Used by the retry loop: every upstream attempt — first or retried —
+   * must be accounted against the rolling window, otherwise a 429 storm
+   * with Retry-After: 0 re-issues attempts as fast as backoff allows and
+   * pushes real upstream traffic past the RPM ceiling. Callers should
+   * first wait for msUntilNextSlot() to reach 0.
+   */
+  consumeRateToken() {
+    this._evictStale();
+    this._recordDispatch();
   }
 
   /**
    * Attempt to acquire a dispatch slot.
    * Resolves with a { release } handle when a slot is available.
-   * Rejects with QueueFullError if the queue is full.
+   * Rejects with QueueFullError if the queue is full, or ClientGoneError if
+   * the caller's `signal` aborts while the request is still queued (the entry
+   * is removed so a departed client neither holds a queue slot nor consumes a
+   * dispatch tick).
    * @param {any} request - opaque request descriptor (for diagnostics only)
+   * @param {{ signal?: AbortSignal }} [opts]
    * @returns {Promise<{ release: Function }>}
    */
-  async acquire(request) {
-    if (this._slotAvailable()) {
+  async acquire(request, { signal } = {}) {
+    // The caller may already be gone by the time we get here.
+    if (signal?.aborted) throw new ClientGoneError();
+
+    // Only take a slot directly when nobody is already waiting, so queued
+    // requests are dispatched in FIFO order rather than being starved by
+    // later arrivals.
+    if (this.queue.length === 0 && this._slotAvailable()) {
       this._takeSlot();
       this.stats.dispatched++;
       return { release: () => this._release(request) };
@@ -140,15 +197,32 @@ export class Scheduler {
       throw new QueueFullError();
     }
 
-    return new Promise((resolve, reject) => {
-      this.queue.push({
-        resolve,
-        reject,
-        request,
-        enqueuedAt: this._now(),
-      });
-      this.stats.dequeued++; // counted when actually dequeued on dispatch
+    const pending = new Promise((resolve, reject) => {
+      const entry = { resolve, reject, request, enqueuedAt: this._now() };
+
+      if (signal) {
+        const onAbort = () => {
+          const index = this.queue.indexOf(entry);
+          if (index === -1) return; // already dispatched; the handler cleans up
+          this.queue.splice(index, 1);
+          this.stats.cancelled++;
+          reject(new ClientGoneError());
+          // A queue slot just freed up; a live request may be waiting.
+          this._drain();
+        };
+        signal.addEventListener('abort', onAbort, { once: true });
+        entry.removeAbortListener = () => signal.removeEventListener('abort', onAbort);
+      }
+
+      this.queue.push(entry);
     });
+
+    // Ensure the queue is drained later. Without this, a request queued while
+    // no request is in flight (e.g. during a cooldown or interval pacing)
+    // would never be dispatched, because nothing else would call _drain().
+    this._drain();
+
+    return pending;
   }
 
   _takeSlot() {
@@ -195,17 +269,26 @@ export class Scheduler {
     try {
       while (this.queue.length > 0 && this._slotAvailable()) {
         const entry = this.queue.shift();
+        entry.removeAbortListener?.();
         this._takeSlot();
         this.stats.dispatched++;
+        this.stats.dequeued++;
         entry.resolve({ release: () => this._release(entry.request) });
       }
       if (this.queue.length > 0) {
-        const delay = this._nextSlotAt();
-        if (delay > 0) {
+        const delay = this.msUntilNextSlot();
+        // When another request is in flight its release will drain the queue,
+        // so only arm a timer for pacing/cooldown/window waits. Never arm a
+        // zero-delay timer here: msUntilNextSlot() reports 0 when only
+        // concurrency is blocking, which would spin the event loop until a
+        // slot frees up.
+        if (delay > 0 || this.inFlight === 0) {
           this._drainTimer = setTimeout(() => {
             this._drainTimer = null;
             this._drain();
-          }, delay);
+          }, Math.max(1, delay));
+          // Pacing timers must not keep the process alive on their own.
+          this._drainTimer.unref?.();
         }
       }
     } finally {
@@ -235,6 +318,11 @@ export class Scheduler {
   /** Milliseconds remaining in the current cooldown (0 if none). */
   cooldownRemaining() {
     return Math.max(0, this.cooldownUntil - this._now());
+  }
+
+  /** Whether a cooldown is currently blocking dispatch. */
+  get inCooldown() {
+    return this.cooldownRemaining() > 0;
   }
 
   /** Current number of requests in flight. */
@@ -272,7 +360,7 @@ export class Scheduler {
   }
 }
 
-export { QueueFullError, CooldownActiveError };
+export { QueueFullError, CooldownActiveError, ClientGoneError };
 
 
 

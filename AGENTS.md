@@ -7,11 +7,16 @@ needed (stdlib-only).
 
 ## Project architecture and important directories
 
-- `src/` — application source: `config.js`, `logger.js`, `scheduler.js`,
-  `retry.js`, `adaptive.js`, `upstream.js`, `metrics.js`, `persistence.js`,
-  `proxy.js`, `index.js`
+- `src/` — application source: `cli.js`, `config.js`, `logger.js`,
+  `scheduler.js`, `retry.js`, `adaptive.js`, `upstream.js`, `metrics.js`,
+  `persistence.js`, `proxy.js` (HTTP surface: routing + status), `request.js`
+  (per-request pipeline + exactly-once bookkeeping), `response.js` (response
+  primitives), `index.js`
 - `tests/` — mock-based test suite: `scheduler.test.js`, `retry.test.js`,
-  `adaptive.test.js`, `proxy.test.js`, `mock-upstream.js`
+  `adaptive.test.js`, `proxy.test.js`, `config.test.js`, `cli.test.js`,
+  `upstream.test.js`, `mock-upstream.js`
+- `scripts/` — tooling: `check-syntax.js` (runs `node --check` per file for
+  `npm run lint`, since globs are not expanded on Windows)
 - `docs/` — architecture, decisions, roadmap, troubleshooting
 - Root: `package.json`, `.env.example`, `.gitignore`, `.editorconfig`,
   `.gitattributes`, `LICENSE`, `README.md`, `CHANGELOG.md`
@@ -19,6 +24,9 @@ needed (stdlib-only).
 ## Setup and execution commands
 
 - `npm start` — start the proxy (requires `.env` with `NIM_API_KEY`)
+- `npm start -- --help` — print CLI usage and every setting (works without `.env`)
+- `npm start -- --json` — force JSON logs (default when output is piped;
+  an interactive terminal gets readable text plus a startup banner)
 - `npm test` — run the mock-based test suite
 - `npm run lint` — syntax-check all `.js` files
 
@@ -67,8 +75,10 @@ No `npm install` is required. Copy `.env.example` to `.env` and set
 - Never hide, delete, or weaken a failing test merely to make validation pass
 - Explain test failures that existed before your changes
 - Mark unknown information as unresolved rather than fabricating it
-- The client-disconnection test has a known Node.js undici abort-signal
-  limitation; document rather than fabricate a fix
+- Client-disconnect handling is best effort: the proxy releases its scheduler
+  slot and cancels the upstream body, but Node.js undici abort propagation is
+  not guaranteed. `tests/proxy.test.js` covers slot release; document any
+  remaining abort-signal gaps rather than fabricating a fix
 
 ## Documentation update expectations
 
