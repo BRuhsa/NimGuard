@@ -63,9 +63,9 @@ export function isRetryableStatus(status) {
  */
 export function isRetryableError(err) {
   if (!err) return false;
-  // ECONNRESET, ETIMEDOUT, ENOTFOUND, ECONNREFUSED, etc.
+  // ECONNRESET, ENOTFOUND, ECONNREFUSED, etc.
   const retryableCodes = new Set([
-    'ECONNRESET', 'ETIMEDOUT', 'ENOTFOUND', 'ECONNREFUSED',
+    'ECONNRESET', 'ENOTFOUND', 'ECONNREFUSED',
     'EPIPE', 'EAI_AGAIN',
   ]);
   if (err.code && retryableCodes.has(err.code)) return true;

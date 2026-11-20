@@ -41,7 +41,7 @@ describe('retry', () => {
 
   test('isRetryableError identifies network errors', () => {
     assert.ok(isRetryableError({ code: 'ECONNRESET' }));
-    assert.ok(isRetryableError({ code: 'ETIMEDOUT' }));
+    assert.ok(!isRetryableError({ code: 'ETIMEDOUT' }));
     assert.ok(isRetryableError({ code: 'ENOTFOUND' }));
     assert.ok(isRetryableError({ code: 'ECONNREFUSED' }));
     assert.ok(!isRetryableError({ code: 'ENOENT' }));
