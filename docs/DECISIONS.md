@@ -106,8 +106,9 @@ indefinite retries.
 **Consequences and trade-offs:**
 - Bounded retries prevent resource exhaustion during outages.
 - Jitter prevents thundering-herd on recovery.
-- Non-idempotent requests are not blindly replayed (the proxy buffers the
-  request body so retries are safe for idempotent chat/completions calls).
+- The proxy buffers request bodies so retry attempts can replay them. Callers
+  should only enable retries for operations that are safe to replay; the proxy
+  does not independently establish idempotency for POST requests.
 
 **Status:** In effect.
 
@@ -124,7 +125,8 @@ knowledge, but replaying uncertain requests after a crash is unsafe.
 - Callers must resubmit in-flight/queued requests after a crash (documented
   limitation).
 
-**Status:** Proposed / not yet enabled by default (`PERSISTENCE_ENABLED=false`).
+**Status:** In effect; optional and disabled by default
+(`PERSISTENCE_ENABLED=false`).
 
 ## Client disconnection handling: best effort
 

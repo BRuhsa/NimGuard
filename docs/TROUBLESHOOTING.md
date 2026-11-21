@@ -174,5 +174,6 @@ current effective RPM and cooldown state.
 
 - Windows: PowerShell does not support `&&` as a command separator; run
   commands individually.
-- Node.js undici abort signal behavior may differ across Node versions; the
-  project is tested on Node.js v26.
+- Node.js undici abort signal behavior may differ across Node versions; local
+  development is tested on Node.js v26, and CI validates Node.js 18, 20, 22,
+  and 24 on Ubuntu.

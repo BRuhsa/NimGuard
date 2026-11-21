@@ -209,11 +209,15 @@ Key settings:
 | `MAX_IN_FLIGHT` | `2` | Maximum concurrent in-flight requests |
 | `MAX_QUEUED` | `20` | Maximum queued requests (`0` = do not queue: reject immediately with 503) |
 | `MAX_RETRIES` | `3` | Maximum retry attempts |
+| `BASE_BACKOFF_MS` | `1000` | Initial exponential retry backoff |
+| `MAX_BACKOFF_MS` | `30000` | Maximum exponential retry backoff |
 | `REQUEST_TIMEOUT_MS` | `60000` | Upstream request timeout |
 | `LOG_LEVEL` | `info` | Logging verbosity (`debug`/`info`/`warn`/`error`) |
 | `LOG_FORMAT` | (auto) | `text` on a terminal, `json` when piped; `--dashboard`/`--text`/`--json` override |
 | `MAX_REQUEST_BODY_BYTES` | `1048576` | Maximum client request body bytes buffered for retries; oversized bodies receive HTTP 413 |
 | `ALLOW_NETWORK_BIND` | (unset) | Set to `true` to explicitly opt in to binding on an external interface (`0.0.0.0`, `::`, or a LAN IP); localhost is always allowed |
+| `PERSISTENCE_ENABLED` | `false` | Persist safe rate-accounting state on graceful shutdown |
+| `PERSISTENCE_PATH` | `./nimvidia-limiter-state.json` | JSON file used when persistence is enabled |
 
 Configuration is validated at startup; invalid settings produce actionable
 errors, and suspicious-but-legal key shapes (anything not `nvapi-`-prefixed,
@@ -311,7 +315,8 @@ state files are logged as warnings and ignored. See
 - Request deduplication and response caching are not implemented.
 - Persistence is optional and only stores rate-accounting counters and adaptive state — queued
   or in-flight requests are not replayed after a restart.
-- Tested on Windows with Node.js v26; other platforms should work but are not validated.
+- Local development is tested on Windows with Node.js v26; CI also validates
+  Ubuntu with Node.js 18, 20, 22, and 24.
 
 ## Links to relevant documentation
 
