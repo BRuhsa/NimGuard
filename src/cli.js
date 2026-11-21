@@ -41,6 +41,7 @@ const BOOLEAN_FLAGS = [
   { flags: ['-V', '--version'], key: 'version' },
   { flags: ['--json'], key: 'json' },
   { flags: ['--text'], key: 'text' },
+  { flags: ['--dashboard'], key: 'dashboard' },
   { flags: ['-q', '--quiet'], key: 'quiet' },
   { flags: ['--no-banner'], key: 'quiet' },
 ];
@@ -163,7 +164,7 @@ function coerceValue(flag, type, raw) {
  * Parse command-line arguments.
  * @param {string[]} argv - arguments after the executable and script path
  * @returns {{help: boolean, version: boolean, json: boolean, text: boolean,
- *            quiet: boolean, envFile: string|null,
+ *            dashboard: boolean, quiet: boolean, envFile: string|null,
  *            overrides: Record<string, string>, unknown: string[],
  *            errors: string[]}}
  */
@@ -173,6 +174,7 @@ export function parseArgs(argv) {
     version: false,
     json: false,
     text: false,
+    dashboard: false,
     quiet: false,
     envFile: null,
     overrides: {},
@@ -241,6 +243,36 @@ export function parseArgs(argv) {
 }
 
 /**
+ * Resolve the output presentation mode.
+ *
+ *   json      — one JSON object per line (pipes, files, CI)
+ *   text      — scrolling human-readable log lines
+ *   dashboard — pinned bottom panel (banner + live counters + heatmap)
+ *
+ * Precedence: explicit `--json`/`--text` win, then `--quiet` (no banner and no
+ * dashboard), then `--dashboard`, then `LOG_FORMAT`, then the TTY default
+ * (dashboard on an interactive terminal, JSON otherwise).
+ *
+ * @param {object} opts - parsed options
+ * @param {object} [env]
+ * @param {boolean} [env.tty] - whether stdout is a TTY
+ * @param {string} [env.envFormat] - LOG_FORMAT from the environment
+ * @returns {'json'|'text'|'dashboard'}
+ */
+export function resolveMode(opts = {}, {
+  tty = Boolean(process.stdout && process.stdout.isTTY),
+  envFormat = String(process.env.LOG_FORMAT || '').toLowerCase(),
+} = {}) {
+  if (opts.json) return 'json';
+  if (opts.text) return 'text';
+  // --quiet means "no startup banner or dashboard"; logs still flow.
+  if (opts.quiet) return tty ? 'text' : 'json';
+  if (opts.dashboard) return tty ? 'dashboard' : 'text';
+  if (envFormat === 'json' || envFormat === 'text') return envFormat;
+  return tty ? 'dashboard' : 'json';
+}
+
+/**
  * Render a two-column option table with aligned, optionally colored labels.
  * @param {Array<[string, string]>} rows
  * @param {Record<string, (text: *) => string>} styler
@@ -265,9 +297,10 @@ export function usage({ color = colorEnabled(process.stdout) } = {}) {
   const flagRows = [
     ['-h, --help', 'Show this help and exit'],
     ['-V, --version', 'Print the version and exit'],
+    ['--dashboard', 'Pinned bottom dashboard: banner, live counters, heatmap (TTY default)'],
     ['--json', 'Log one JSON object per line (files, CI, log shippers)'],
-    ['--text', 'Human-readable log lines (default on an interactive terminal)'],
-    ['-q, --quiet', 'Suppress the startup banner'],
+    ['--text', 'Scrolling human-readable log lines (no dashboard)'],
+    ['-q, --quiet', 'No startup banner or dashboard; logs still flow'],
     ['--env-file <path>', 'Load configuration from <path> (default: .env)'],
   ];
 
@@ -309,7 +342,8 @@ export function usage({ color = colorEnabled(process.stdout) } = {}) {
     '                       Optional state persistence',
     '',
     heading('Examples:'),
-    '  npm start                        Start with readable log lines',
+    '  npm start                        Start with the pinned dashboard',
+    '  npm start -- --text              Scrolling log lines instead',
     '  npm start -- --port 9000         Run on a different port',
     '  npm start -- --log-level debug --target-rpm 15',
     '  npm start -- --json              Emit JSON logs for tooling',

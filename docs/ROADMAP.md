@@ -39,6 +39,10 @@
   across restarts (persistence is a JSON state file, not SQLite).
 - Secure network exposure: binding to an external interface (`0.0.0.0`, `::`,
   or a LAN IP) logs a warning and requires `ALLOW_NETWORK_BIND=true`.
+- Terminal observability: a pinned bottom dashboard (`--dashboard`, the TTY
+  default) with live counters and a width-aware 60-second request heatmap,
+  plus explicit `--text` and `--json` modes; `--quiet` disables the banner and
+  dashboard.
 
 ## Next milestones
 

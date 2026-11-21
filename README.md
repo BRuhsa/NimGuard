@@ -30,12 +30,15 @@ control behavior. Ready for local development use on Windows.
   sustained success; never exceeds the effective ceiling (assumed ceiling minus `SAFETY_MARGIN`).
 - **Observability** — `GET /_/status` endpoint returns rate state, queue depth, counters
   (attempts, completions, failures, abandoned, 429s, retries, queue rejections), latency, and
-  cooldown status. Readable logs on a terminal, structured JSON logs when piped (`--text`/`--json`
-  to force); logs never record API keys or prompt contents.
-- **Live activity heatmap** — in text mode the proxy prints an ANSI-colored requests-per-second
-  heatmap to the log stream every 5 seconds (last 60 seconds, colored by intensity from dim gray
-  to bright green). Each render overwrites the previous block in place so the terminal stream
-  stays compact instead of scrolling. Disabled when output is piped/JSON so logs stay machine-parseable.
+  cooldown status. A pinned terminal dashboard shows live counters and a request heatmap on an
+  interactive terminal; readable log lines or structured JSON are used elsewhere (`--dashboard`,
+  `--text`, `--json` to force). Logs never record API keys or prompt contents.
+- **Pinned dashboard** — on an interactive terminal the proxy keeps a fixed panel at the bottom
+  with the endpoint, rate/concurrency settings, live counters (in-flight, queued, 429s, retries,
+  average latency, cooldown, uptime), and a 60-second requests-per-second heatmap. Log lines scroll
+  above the panel. The heatmap is oldest → newest with the newest second in the bottom-right cell,
+  and its width follows the terminal. Disabled when output is piped or JSON so logs stay
+  machine-parseable.
 - **Graceful shutdown** — In-flight requests complete; optional state persistence survives restart.
 - **Security** — Binds to localhost (`127.0.0.1`) by default; API key from
   environment variable; secrets never logged. Binding to an external interface
@@ -85,9 +88,10 @@ npm start -- [options]
 |---|---|
 | `-h`, `--help` | Print usage and every setting, then exit |
 | `-V`, `--version` | Print the version, then exit |
+| `--dashboard` | Pinned bottom dashboard: banner, live counters, heatmap (default on a TTY) |
 | `--json` | One JSON object per line (files, CI, log shippers) |
-| `--text` | Human-readable log lines |
-| `-q`, `--quiet` | Suppress the startup banner |
+| `--text` | Scrolling human-readable log lines, no dashboard |
+| `-q`, `--quiet` | No startup banner or dashboard; logs still flow |
 | `--env-file <path>` | Load configuration from a file other than `.env` |
 
 Any setting can be overridden for one run without editing `.env`. These flags
@@ -119,10 +123,25 @@ npm start -- --port 9000 --log-level debug
 npm start -- --target-rpm 15 --json
 ```
 
-**Log format.** On an interactive terminal the proxy prints readable lines and
-a startup banner. When output is piped or redirected it switches to JSON
-automatically, so log files stay machine-parseable. Force either form with
-`--text` / `--json` or `LOG_FORMAT=text|json`:
+**Output modes.** On an interactive terminal the proxy draws a pinned dashboard:
+a fixed panel at the bottom holding the startup summary, live counters, and the
+60-second request heatmap, while ordinary log lines scroll above it. When output
+is piped or redirected it switches to JSON automatically, so log files stay
+machine-parseable. The mode can be forced:
+
+| Flag | Mode |
+|---|---|
+| `--dashboard` | Pinned bottom panel (TTY only; degrades to scrolling text otherwise) |
+| `--text` | Scrolling human-readable lines, no panel |
+| `--json` | One JSON object per line |
+| `--quiet` | No banner and no panel; ordinary log lines only |
+
+Precedence: `--json`/`--text` win, then `--quiet`, then `--dashboard`, then
+`LOG_FORMAT`, then the TTY default (dashboard on a terminal, JSON otherwise).
+The dashboard is a presentation layer only: it never appears in JSON output and
+is erased on shutdown.
+
+Scrolling text mode (`--text`) prints readable lines and a startup banner:
 
 ```text
 21:17:27 INFO  [app] starting version=0.1.0 listen=127.0.0.1:8765 upstream=https://integrate.api.nvidia.com/v1 targetRpm=30 assumedCeiling=40
@@ -143,6 +162,28 @@ nimvidia-limiter v0.1.0  rate-limit proxy for NVIDIA NIM
   Point your client at http://127.0.0.1:8765/v1 with any non-empty API key placeholder.
   Press Ctrl+C to stop.
 ```
+
+The dashboard (`--dashboard`, the TTY default) replaces that banner with a
+pinned panel that refreshes once per second:
+
+```text
+───────────────────────────────────────────────────────────────────────────────
+nimvidia-limiter v0.1.0  rate-limit proxy for NVIDIA NIM
+endpoint http://127.0.0.1:8765/v1  ·  status http://127.0.0.1:8765/_/status
+upstream https://integrate.api.nvidia.com/v1
+rate 28→30 RPM  ·  30 ceiling  ·  concurrency 2  ·  queue 20
+in-flight 1  ·  queued 3  ·  429s 2  ·  retries 1
+avg 120ms  ·  cooldown 0s  ·  up 00:04  ·  persistence off
+requests/sec — 42 total · 7 peak/s (last 60s)
+█ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █
+█ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █
+
+█ 0   █ 1-2   █ 3-4   █ 5-7   █ 8-10   █ 11+
+```
+
+The heatmap counts upstream dispatches (including retries), not arrivals, so
+queued or abandoned requests that never leave the proxy do not inflate it. Its
+width follows the terminal; colors are omitted when color is disabled.
 
 Configuration errors, unknown options, and a busy port are reported as a
 plain message on stderr with exit status 1.
@@ -168,7 +209,7 @@ Key settings:
 | `MAX_RETRIES` | `3` | Maximum retry attempts |
 | `REQUEST_TIMEOUT_MS` | `60000` | Upstream request timeout |
 | `LOG_LEVEL` | `info` | Logging verbosity (`debug`/`info`/`warn`/`error`) |
-| `LOG_FORMAT` | (auto) | `text` on a terminal, `json` when piped; `--text`/`--json` override |
+| `LOG_FORMAT` | (auto) | `text` on a terminal, `json` when piped; `--dashboard`/`--text`/`--json` override |
 | `MAX_REQUEST_BODY_BYTES` | `1048576` | Maximum client request body bytes buffered for retries; oversized bodies receive HTTP 413 |
 | `ALLOW_NETWORK_BIND` | (unset) | Set to `true` to explicitly opt in to binding on an external interface (`0.0.0.0`, `::`, or a LAN IP); localhost is always allowed |
 

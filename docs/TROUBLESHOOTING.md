@@ -98,11 +98,24 @@ restart. The proxy reports the busy port and exits with status 1.
 
 ### Logs are JSON and hard to read (or I need JSON)
 
-**Cause:** The log format is chosen automatically: readable text on an
+**Cause:** The output mode is chosen automatically: a pinned dashboard on an
 interactive terminal, JSON when output is piped or redirected (files, CI).
 
-**Fix:** Force one with `npm start -- --text` or `npm start -- --json`, or set
-`LOG_FORMAT=text|json` in `.env`. `--help` prints all CLI options.
+**Fix:** Force a mode with `npm start -- --dashboard`, `--text`, or `--json`,
+or set `LOG_FORMAT=text|json` in `.env` (`--dashboard` is TTY-only and degrades
+to scrolling text otherwise). `--help` prints all CLI options.
+
+### The dashboard is missing, or the panel is duplicated/garbled
+
+**Cause:** The pinned dashboard needs a TTY. Piped or redirected output
+automatically uses JSON, and `--dashboard` degrades to scrolling text when
+stdout is not a terminal. A very short terminal window can leave too little
+room for the panel plus log lines.
+
+**Fix:** Run the proxy directly in a terminal window. Use `--text` for plain
+scrolling log lines, or `--json` for machine output. Resize the window taller;
+the panel recomputes its width and row count on resize and on each refresh.
+`--quiet` disables the banner and the dashboard entirely.
 
 ### Queue full (HTTP 503)
 

@@ -140,3 +140,29 @@ indefinitely.
 - Known limitation documented in TROUBLESHOOTING.md and AGENTS.md.
 
 **Status:** In effect (known limitation).
+
+## Terminal presentation: pinned dashboard, explicit modes
+
+**Decision:** On an interactive terminal the default presentation is a pinned
+bottom dashboard owned by `dashboard.js`: a startup summary, live counters, and
+a 60-second request heatmap. Log lines are routed through the logger's text
+sink so they scroll above the panel. Non-TTY output falls back to scrolling
+text (`--text`) or JSON (`--json`); `--quiet` disables both banner and panel.
+
+**Context:** The previous approach re-rendered the heatmap inside the log
+stream with ANSI cursor save/restore (`ESC[s`/`ESC[u`). Interleaving that with
+log lines produced duplicated or misplaced redraws, and the startup banner was
+printed after the heatmap started, mixing static configuration with live
+output. A cursor-position query would require reading the terminal's reply,
+which is not portable.
+
+**Consequences and trade-offs:**
+- The panel owns its region and redraws in place using relative cursor
+  movement and `ESC[2K`, so no cursor-position query is needed.
+- Only changed panel lines are repainted; refresh is once per second.
+- Dashboard output never appears in JSON mode, keeping logs machine-parseable.
+- The heatmap counts upstream dispatches (including retries), not arrivals, so
+  queued or abandoned requests do not inflate it; buckets read oldest → newest
+  with the newest second bottom-right.
+
+**Status:** In effect.

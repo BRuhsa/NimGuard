@@ -19,10 +19,14 @@ project adheres to Semantic Versioning where applicable.
   - `src/upstream.js` — upstream API client with streaming support
   - `src/metrics.js` — in-process metrics collector
   - `src/persistence.js` — optional state persistence (JSON)
+  - `src/heatmap.js` — 60-second requests-per-second ring buffer and ANSI
+    block heatmap
+  - `src/dashboard.js` — pinned bottom dashboard: startup summary, live
+    counters, and the request heatmap
   - `src/proxy.js` — OpenAI-compatible HTTP proxy server with streaming
   - `src/index.js` — application entry point with graceful shutdown
   - `src/cli.js` — command-line interface: `--help`, `--version`,
-    `--json`/`--text`, usage text covering every setting
+    `--dashboard`/`--text`/`--json`, usage text covering every setting
 - `tests/mock-upstream.js` — mock upstream server for testing
 - `tests/scheduler.test.js` — scheduler unit tests (7 tests)
 - `scripts/check-syntax.js` — cross-platform syntax check used by
@@ -44,6 +48,10 @@ project adheres to Semantic Versioning where applicable.
 - `src/response.js` — response primitives (JSON replies, upstream streaming),
   shared by the routes and the pipeline
 - `tests/upstream.test.js` — upstream client tests (2 tests)
+- `tests/heatmap.test.js` — request heatmap bucket, ordering, and rendering
+  tests
+- `tests/dashboard.test.js` — dashboard panel contents, width fitting, and
+  erase/redraw sequencing tests
 - `docs/ARCHITECTURE.md` — system architecture
 - `docs/DECISIONS.md` — technical decisions
 - `docs/ROADMAP.md` — planned improvements
@@ -77,6 +85,14 @@ project adheres to Semantic Versioning where applicable.
 - `tests/terminal.test.js` — color-policy and styling tests
 
 ### Changed
+
+- Output modes: an interactive terminal now defaults to a pinned bottom
+  dashboard (`--dashboard`) instead of a scrolling banner, with `--text` for
+  scrolling lines and `--json` for machine output. `--quiet` now means "no
+  startup banner and no dashboard" rather than "hide only the banner". Mode
+  precedence is `--json`/`--text`, then `--quiet`, then `--dashboard`, then
+  `LOG_FORMAT`, then the TTY default; `--dashboard` degrades to scrolling text
+  when stdout is not a TTY
 
 - CLI presentation: `--help` is regrouped into Flags / Configuration overrides
   / Environment / Examples with aligned columns; the startup banner is aligned
@@ -114,10 +130,10 @@ project adheres to Semantic Versioning where applicable.
 - `README.md` — replaced bootstrap placeholder with full project
   documentation (features, setup, configuration, usage, limitations)
 - `AGENTS.md` — replaced bootstrap skeleton with verified agent instructions
-- Logging: on an interactive terminal the proxy prints readable log lines and
-  a startup banner (endpoint, status URL, upstream, rate budget, key status);
-  when output is piped or redirected it still emits one JSON object per line.
-  Force either form with `--text`/`--json` or `LOG_FORMAT=text|json`
+- Logging: on an interactive terminal the proxy prints readable log lines; when
+  output is piped or redirected it still emits one JSON object per line. Force
+  either form with `--text`/`--json` or `LOG_FORMAT=text|json` (the interactive
+  default is now the pinned dashboard; see the output-mode entry above)
 - `src/index.js` reports startup failures as plain stderr messages with exit
   status 1 (unknown option, invalid configuration, busy port) and reads its
   version from `package.json` instead of a hardcoded string
@@ -230,9 +246,19 @@ project adheres to Semantic Versioning where applicable.
   socket hanging until its own timeout; `createProxy` now catches pipeline
   crashes, logs `pipeline_crash`, and answers with an OpenAI-shaped 500 (or
   destroys the response if headers were already sent)
-- Heatmap: each 5-second render now overwrites the previous block in place
-  (ANSI cursor save/restore) instead of appending a new block below it, so
-  the terminal stream stays compact rather than scrolling indefinitely
+- Heatmap: the in-stream overlay was replaced by the pinned dashboard. The old
+  implementation saved and restored the cursor around each render, so redraws
+  interleaved with log lines appeared duplicated, and the startup banner
+  (printed after the heatmap started) mixed static configuration with live
+  output. The dashboard owns a fixed bottom region, erases only its own lines
+  with absolute/relative cursor movement plus `ESC[2K`/`ESC[J`, and redraws
+  once per second
+- Heatmap: buckets are now laid out oldest → newest (newest second in the
+  bottom-right cell) instead of newest → oldest, and the grid width follows
+  the terminal instead of a fixed 12×5
+- Heatmap: counts are recorded per upstream dispatch attempt (including
+  retries) instead of on request arrival, so queued or abandoned requests that
+  never reach NVIDIA no longer inflate the graph
 
 ## [Bootstrap]
 

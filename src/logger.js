@@ -30,6 +30,28 @@ const isDev = process.env.NODE_ENV !== 'production';
 const LEVEL_STYLE = { debug: 'gray', info: 'cyan', warn: 'yellow', error: 'red' };
 
 /**
+ * Optional sink for rendered text lines. When set (by the interactive
+ * dashboard), text-mode output is handed to it instead of being written
+ * directly to stdout, so the dashboard can keep its pinned region intact.
+ * @type {((line: string) => void) | null}
+ */
+let textSink = null;
+
+/**
+ * Route text-mode log lines through a sink (the dashboard). Pass `null` to
+ * restore direct stdout writes.
+ * @param {((line: string) => void) | null} fn
+ */
+function setTextSink(fn) {
+  textSink = typeof fn === 'function' ? fn : null;
+}
+
+/** Restore direct stdout writes for text-mode log lines. */
+function resetTextSink() {
+  textSink = null;
+}
+
+/**
  * Resolve the active output format.
  * @returns {'text'|'json'}
  */
@@ -126,7 +148,9 @@ function log(level, fields = {}) {
   if (LEVELS[level] < minLevel()) return;
 
   if (logFormat() === 'text') {
-    process.stdout.write(renderText(level, fields, { color: colorEnabled(process.stdout) }) + '\n');
+    const line = renderText(level, fields, { color: colorEnabled(process.stdout) });
+    if (textSink) textSink(line);
+    else process.stdout.write(line + '\n');
     return;
   }
 
@@ -152,4 +176,4 @@ function child(fields = {}) {
   };
 }
 
-export { log, child, LEVELS, minLevel, logFormat, renderText };
+export { log, child, LEVELS, minLevel, logFormat, renderText, setTextSink, resetTextSink };

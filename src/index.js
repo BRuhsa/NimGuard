@@ -10,8 +10,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { loadDotEnv, loadConfig } from './config.js';
-import { child, logFormat } from './logger.js';
-import { parseArgs, usage, readVersion, nearestFlag } from './cli.js';
+import { child, logFormat, setTextSink, resetTextSink } from './logger.js';
+import { parseArgs, usage, readVersion, nearestFlag, resolveMode } from './cli.js';
 import { colorEnabled, createStyler, padRight } from './terminal.js';
 import { Metrics } from './metrics.js';
 import { Scheduler } from './scheduler.js';
@@ -21,6 +21,7 @@ import * as retry from './retry.js';
 import { createProxy } from './proxy.js';
 import { loadState, saveState } from './persistence.js';
 import { heatmap } from './heatmap.js';
+import { Dashboard } from './dashboard.js';
 
 const logger = child({ component: 'app' });
 const VERSION = readVersion();
@@ -197,16 +198,21 @@ async function main() {
     process.exit(1);
   }
 
-  // Flags win over LOG_FORMAT in .env, so `npm start -- --json` is predictable.
-  if (opts.json) process.env.LOG_FORMAT = 'json';
-  else if (opts.text) process.env.LOG_FORMAT = 'text';
-
   // Load .env if present (optional; does not override existing env vars), then
   // apply CLI overrides directly so a flag beats both .env and the environment.
   loadDotEnv(opts.envFile || '.env');
   for (const [key, value] of Object.entries(opts.overrides)) {
     process.env[key] = value;
   }
+
+  // Resolve the presentation mode now that .env has been loaded, so an explicit
+  // LOG_FORMAT is honored. The logger only knows text|json; the dashboard is a
+  // text-mode presentation that owns the terminal's bottom region.
+  const mode = resolveMode(opts, {
+    tty: Boolean(process.stdout.isTTY),
+    envFormat: process.env.LOG_FORMAT,
+  });
+  process.env.LOG_FORMAT = mode === 'json' ? 'json' : 'text';
 
   let config;
   try {
@@ -262,29 +268,19 @@ async function main() {
     await restoreState(config.persistencePath, metrics, adaptive, scheduler);
   }
 
-  // Periodic live activity heatmap (text mode only; JSON output stays
-  // machine-parseable). Prints once immediately, then every 5 seconds.
-  // Each re-render restores the saved cursor position to overwrite the
-  // previous block in place instead of appending a new block below it.
-  let heatmapInterval;
-  if (logFormat() === 'text') {
-    let heatmapDrawn = false;
-
-    const drawHeatmap = () => {
-      if (heatmapDrawn) {
-        // Restore cursor to the position where the previous heatmap started,
-        // regardless of any log lines written in between.
-        process.stdout.write('\u001b[u');
-      }
-      const rendered = heatmap.render({ label: 'Requests/sec' });
-      // Save cursor at block start, then write the block.
-      process.stdout.write('\u001b[s' + rendered);
-      heatmapDrawn = true;
-    };
-
-    drawHeatmap();
-    heatmapInterval = setInterval(drawHeatmap, 5000);
-    heatmapInterval.unref?.();
+  // Interactive dashboard: a pinned bottom region holding the banner, live
+  // counters, and the 60-second request heatmap. Log lines scroll above it via
+  // the logger's text sink. Non-TTY / --text / --json modes never create one.
+  let dashboard = null;
+  if (mode === 'dashboard') {
+    dashboard = new Dashboard({
+      config,
+      metrics,
+      scheduler,
+      adaptive,
+      heatmap,
+      version: VERSION,
+    });
   }
 
   const server = proxy.listen(config.listenPort, config.listenHost, () => {
@@ -292,7 +288,14 @@ async function main() {
       event: 'listening',
       address: `${config.listenHost}:${config.listenPort}`,
     });
-    if (logFormat() === 'text') printBanner(config, { quiet: opts.quiet });
+    if (dashboard) {
+      // Route subsequent text log lines through the dashboard so they appear
+      // above the pinned panel, then draw the panel itself.
+      setTextSink((line) => dashboard.log(line));
+      dashboard.start();
+    } else if (logFormat() === 'text') {
+      printBanner(config, { quiet: opts.quiet });
+    }
   });
 
   // Startup failures would otherwise crash as an unhandled 'error' event.
@@ -322,9 +325,10 @@ async function main() {
     shuttingDown = true;
     logger.info({ event: 'shutting_down', signal });
 
-    if (heatmapInterval) {
-      clearInterval(heatmapInterval);
-      heatmapInterval = null;
+    resetTextSink();
+    if (dashboard) {
+      dashboard.stop();
+      dashboard = null;
     }
 
     return new Promise((resolve) => {

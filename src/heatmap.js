@@ -5,6 +5,9 @@
  * GitHub-style ANSI block heatmap suitable for live terminal output.
  * Each block is one second; color intensity reflects request volume:
  * dim gray (0) → dark green → green → light green → brighter green.
+ *
+ * Buckets are displayed oldest → newest (left → right, top → bottom), so the
+ * newest second is the bottom-right cell, matching how activity grids read.
  */
 
 const WINDOW_SECONDS = 60;
@@ -88,6 +91,15 @@ export class RequestHeatmap {
     return values;
   }
 
+  /**
+   * Return counts oldest-second first (the display order: newest last, so it
+   * lands in the bottom-right cell of the grid).
+   * @returns {number[]}
+   */
+  series() {
+    return this.snapshot().reverse();
+  }
+
   /** Total requests in the current window. */
   total() {
     return this.snapshot().reduce((a, b) => a + b, 0);
@@ -100,42 +112,61 @@ export class RequestHeatmap {
 
   /**
    * Render an ANSI-colored block heatmap.
-   * Cells are laid out left-to-right, top-to-bottom, most recent last.
+   *
+   * Cells are laid out oldest → newest, left-to-right then top-to-bottom, so
+   * the newest bucket is the bottom-right cell. When the grid has more cells
+   * than buckets the oldest side is padded with idle cells; when it has fewer,
+   * the oldest buckets are dropped so the most recent activity is always shown.
+   *
    * @param {object} [opts]
    * @param {string} [opts.label='Requests/sec']
    * @param {number} [opts.columns=12] - block columns per row
    * @param {number} [opts.rows=5] - block rows
+   * @param {boolean} [opts.legend=true] - append the intensity legend
+   * @param {boolean} [opts.color=true] - emit ANSI colors (false: plain blocks)
    * @returns {string}
    */
-  render({ label = 'Requests/sec', columns = 12, rows = 5 } = {}) {
-    const values = this.snapshot();
-    const total = values.reduce((a, b) => a + b, 0);
-    const peak = this.peak();
-    const cells = Math.min(columns * rows, values.length);
+  render({ label = 'Requests/sec', columns = 12, rows = 5, legend = true, color = true } = {}) {
+    const paint = (value) => (color ? `${colorFor(value)}${BLOCK}${RESET}` : BLOCK);
+    const series = this.series();
+    const total = series.reduce((a, b) => a + b, 0);
+    const peak = Math.max(...series, 0);
+    const cols = Math.max(1, Math.floor(columns));
+    const rowCount = Math.max(1, Math.floor(rows));
+    const cells = cols * rowCount;
+
+    // Offset maps a display cell to a bucket. With spare cells, pad the start
+    // (oldest side) so the newest stays bottom-right; with too few cells, skip
+    // the oldest buckets so the recent activity is what gets shown.
+    const offset = cells >= series.length
+      ? -(cells - series.length)
+      : series.length - cells;
 
     const grid = [];
-    for (let r = 0; r < rows; r++) {
+    for (let r = 0; r < rowCount; r++) {
       const rowCells = [];
-      for (let c = 0; c < columns; c++) {
-        const idx = r * columns + c;
-        if (idx >= cells) break;
-        const v = values[idx] ?? 0;
-        rowCells.push(`${colorFor(v)}${BLOCK}${RESET}`);
+      for (let c = 0; c < cols; c++) {
+        const displayIndex = r * cols + c;
+        const bucket = displayIndex + offset;
+        const value = bucket >= 0 && bucket < series.length ? series[bucket] : 0;
+        rowCells.push(paint(value));
       }
       grid.push(rowCells.join(' '));
     }
 
-    const legend = INTENSITY_COLORS
-      .map((color, i) => `${color}${BLOCK}${RESET} ${INTENSITY_LABELS[i]}`)
-      .join('   ');
-
-    return [
+    const lines = [
       `${label} — ${total} total · ${peak} peak/s (last ${this.windowSeconds}s)`,
       ...grid,
-      '',
-      legend,
-      '',
-    ].join('\n');
+    ];
+
+    if (legend) {
+      const legendLine = INTENSITY_COLORS
+        .map((code, i) => (color ? `${code}${BLOCK}${RESET}` : BLOCK) + ` ${INTENSITY_LABELS[i]}`)
+        .join('   ');
+      lines.push('', legendLine);
+    }
+
+    return lines.join('\n');
   }
 }
 

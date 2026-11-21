@@ -74,4 +74,38 @@ describe('request heatmap', () => {
     h.record(5);
     assert.strictEqual(h.total(), 5);
   });
+
+  test('render lays out oldest → newest with the newest cell bottom-right', () => {
+    const h = new RequestHeatmap({ windowSeconds: 10 });
+    // snapshot() is documented newest-first; stub it for a deterministic grid.
+    h.snapshot = () => [9, 8, 7, 6, 5, 4, 3, 2, 1, 0];
+    const out = h.render({ columns: 10, rows: 1, legend: false });
+    const cells = out.split('\n')[1].split(' ');
+    assert.ok(cells[0].includes('\u001b[38;5;238m'), 'oldest (0) is the idle leftmost cell');
+    assert.ok(cells[9].includes('\u001b[38;5;40m'), 'newest (9) is the brightest rightmost cell');
+  });
+
+  test('render pads the oldest side when the grid is larger than the window', () => {
+    const h = new RequestHeatmap({ windowSeconds: 2 });
+    h.snapshot = () => [5, 0]; // newest first → series [0, 5]
+    const cells = h.render({ columns: 4, rows: 1, legend: false }).split('\n')[1].split(' ');
+    assert.ok(cells[0].includes('\u001b[38;5;238m'), 'padded idle cell on the left');
+    assert.ok(cells[3].includes('\u001b[38;5;34m'), 'newest stays bottom-right');
+  });
+
+  test('render drops the oldest buckets when the grid is smaller than the window', () => {
+    const h = new RequestHeatmap({ windowSeconds: 4 });
+    h.snapshot = () => [5, 2, 1, 0]; // newest first → series [0, 1, 2, 5]
+    const cells = h.render({ columns: 2, rows: 1, legend: false }).split('\n')[1].split(' ');
+    assert.ok(cells[0].includes('\u001b[38;5;22m'), 'shows the recent bucket (2), not the oldest');
+    assert.ok(cells[1].includes('\u001b[38;5;34m'), 'newest stays rightmost');
+  });
+
+  test('render({ color: false }) emits plain blocks without ANSI', () => {
+    const h = new RequestHeatmap({ windowSeconds: 10 });
+    h.record(3);
+    const out = h.render({ columns: 5, rows: 1, color: false });
+    assert.ok(!out.includes('\u001b['), 'no escape sequences');
+    assert.ok(out.includes('█'), 'still renders blocks');
+  });
 });

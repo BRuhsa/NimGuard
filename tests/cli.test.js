@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
-import { parseArgs, usage, readVersion, nearestFlag } from '../src/cli.js';
+import { parseArgs, usage, readVersion, nearestFlag, resolveMode } from '../src/cli.js';
 import { renderText, logFormat } from '../src/logger.js';
 
 test('parseArgs defaults to running the server', () => {
@@ -15,6 +15,7 @@ test('parseArgs defaults to running the server', () => {
     version: false,
     json: false,
     text: false,
+    dashboard: false,
     quiet: false,
     envFile: null,
     overrides: {},
@@ -33,9 +34,28 @@ test('parseArgs accepts help and version flags', () => {
 test('parseArgs accepts log format flags', () => {
   assert.strictEqual(parseArgs(['--json']).json, true);
   assert.strictEqual(parseArgs(['--text']).text, true);
+  assert.strictEqual(parseArgs(['--dashboard']).dashboard, true);
   const both = parseArgs(['--json', '--text']);
   assert.strictEqual(both.json, true);
   assert.strictEqual(both.text, true);
+});
+
+test('resolveMode picks the presentation mode with clear precedence', () => {
+  // Explicit flags win.
+  assert.strictEqual(resolveMode({ json: true }, { tty: true }), 'json');
+  assert.strictEqual(resolveMode({ text: true }, { tty: true }), 'text');
+  assert.strictEqual(resolveMode({ dashboard: true }, { tty: true }), 'dashboard');
+  // --quiet means no banner and no dashboard.
+  assert.strictEqual(resolveMode({ quiet: true }, { tty: true }), 'text');
+  assert.strictEqual(resolveMode({ quiet: true }, { tty: false }), 'json');
+  // --dashboard needs a TTY; otherwise it degrades to scrolling text.
+  assert.strictEqual(resolveMode({ dashboard: true }, { tty: false }), 'text');
+  // LOG_FORMAT is honored when no presentation flag is given.
+  assert.strictEqual(resolveMode({}, { tty: true, envFormat: 'json' }), 'json');
+  assert.strictEqual(resolveMode({}, { tty: true, envFormat: 'text' }), 'text');
+  // Default: dashboard on a terminal, JSON when piped.
+  assert.strictEqual(resolveMode({}, { tty: true, envFormat: '' }), 'dashboard');
+  assert.strictEqual(resolveMode({}, { tty: false, envFormat: '' }), 'json');
 });
 
 test('parseArgs maps override flags to env values', () => {
@@ -126,6 +146,7 @@ test('usage documents flags, overrides, and environment', () => {
     '--version',
     '--json',
     '--text',
+    '--dashboard',
     '--port',
     '--target-rpm',
     '--log-level',

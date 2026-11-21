@@ -24,10 +24,14 @@ default) without exhausting it or triggering unnecessary HTTP 429 throttling.
 ## Module boundaries
 
 ```
-cli.js          Argument parsing, configuration override flags, and usage
-                text (--help, --version, --json/--text, overrides).
+cli.js          Argument parsing, configuration override flags, output-mode
+                resolution, and usage text (--help, --version, --dashboard,
+                --text, --json, overrides).
 terminal.js     Terminal rendering policy: color detection (NO_COLOR /
                 FORCE_COLOR / TTY), ANSI styling, alignment, width.
+dashboard.js    Pinned bottom dashboard: startup summary, live counters, and
+                the request heatmap. Owns its terminal region; log lines are
+                written above it through the logger's text sink.
 config.js       Load + validate configuration from env / .env / config file.
 logger.js       Structured logging to stdout: readable text on a terminal,
                 JSON when piped; never logs secrets/prompts.
@@ -138,21 +142,35 @@ ignored; the proxy starts with fresh state.
 
 - Structured JSON logs (`level`, `msg`, and selected safe fields only), or
   the same records as readable text lines on an interactive terminal
-  (`LOG_FORMAT`, `--text`/`--json`).
+  (`LOG_FORMAT`, `--dashboard`/`--text`/`--json`).
 - `GET /_/status` returns current configuration, rate state, queue depth,
   active requests, counters (attempts, completions, failures, abandoned, 429s,
   retries, queue rejections), latency, and cooldown status. Every attempted
   request is accounted for exactly once: attempts = completions + failures +
   abandoned.
 
-- **Live activity heatmap** — in text mode the proxy prints an ANSI-colored
-  requests-per-second heatmap to the log stream every 5 seconds, covering the
-  last 60 seconds. Each block is one second; color intensity reflects request
-  volume (dim gray → dark green → green → light green → brighter green →
-  brightest green). Each render overwrites the previous block in place using
-  ANSI cursor save/restore, so the terminal stream stays compact instead of
-  scrolling. The heatmap is suppressed when output is piped or in JSON
-  mode so logs stay machine-parseable.
+- **Pinned dashboard** — the default presentation on an interactive TTY.
+  `dashboard.js` owns a fixed region at the bottom of the terminal and redraws
+  it once per second: the endpoint/status URLs, rate/concurrency settings, live
+  counters (in-flight, queued, 429s, retries, average latency, cooldown,
+  uptime), and a 60-second requests-per-second heatmap. Log lines are handed to
+  the dashboard through `logger.setTextSink()`; each is written above the panel
+  and the panel is redrawn below it. The panel is erased on shutdown. Redraws
+  use relative cursor movement (`ESC[{n}A`) and erase-to-end-of-screen
+  (`ESC[J`) so no cursor-position query (and no terminal reply) is required.
+
+- **Request heatmap** — `heatmap.js` keeps a 60-bucket ring buffer indexed by
+  Unix second. Buckets are rendered oldest → newest, left-to-right then
+  top-to-bottom, so the newest second is the bottom-right cell. Color intensity
+  reflects request volume (dim gray → dark green → green → light green →
+  brighter green → brightest green); colors are omitted when color is
+  disabled. The grid width follows the terminal (more columns on wide
+  terminals), padding the oldest side with idle cells or dropping the oldest
+  buckets when the grid size and window differ. `request.js` records a count
+  for each upstream dispatch attempt, including retries — not at arrival — so
+  queued or abandoned requests that never leave the proxy do not inflate the
+  graph. The heatmap is suppressed when output is piped or in JSON mode so
+  logs stay machine-parseable.
 
   Status response schema:
 

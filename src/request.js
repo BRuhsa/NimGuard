@@ -178,8 +178,6 @@ export async function handleApiRequest(ctx) {
 async function pipeline(run) {
   const { req, res, path, metrics, log } = run;
 
-  heatmap.record();
-
   // --- 1. Schedule: rate limiter + concurrency gate + bounded FIFO queue ---
   try {
     await run.acquire();
@@ -443,6 +441,11 @@ async function dispatch(run, requestBody) {
     }
 
     try {
+      // Count this upstream attempt (first try or retry) in the live activity
+      // heatmap. Recording here — not at arrival — keeps the graph aligned
+      // with actual upstream dispatches, so queued/abandoned requests that
+      // never leave the proxy do not inflate it.
+      heatmap.record();
       const upstreamResponse = await upstream.request({
         method,
         path,

@@ -8,14 +8,16 @@ needed (stdlib-only).
 ## Project architecture and important directories
 
 - `src/` — application source: `cli.js` (flags, config overrides, usage text),
-  `terminal.js` (color policy, ANSI styling, alignment), `config.js`,
+  `terminal.js` (color policy, ANSI styling, alignment), `dashboard.js` (pinned
+  terminal dashboard), `heatmap.js` (60-second request heatmap), `config.js`,
   `logger.js`, `scheduler.js`, `retry.js`, `adaptive.js`, `upstream.js`,
   `metrics.js`, `persistence.js`, `proxy.js` (HTTP surface: routing + status),
   `request.js` (per-request pipeline + exactly-once bookkeeping), `response.js`
   (response primitives), `index.js`
 - `tests/` — mock-based test suite: `scheduler.test.js`, `retry.test.js`,
   `adaptive.test.js`, `proxy.test.js`, `config.test.js`, `cli.test.js`,
-  `terminal.test.js`, `upstream.test.js`, `mock-upstream.js`
+  `terminal.test.js`, `dashboard.test.js`, `heatmap.test.js`,
+  `upstream.test.js`, `mock-upstream.js`
 - `scripts/` — tooling: `check-syntax.js` (runs `node --check` per file for
   `npm run lint`, since globs are not expanded on Windows)
 - `docs/` — architecture, decisions, roadmap, troubleshooting
