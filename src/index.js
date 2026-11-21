@@ -123,11 +123,6 @@ function buildComponents(config) {
  * Restore persisted metrics/adaptive state (safe-to-resume only).
  * Queued/in-flight requests are intentionally NOT restored, since it is
  * uncertain whether the upstream completed them after a crash.
- */
-/**
- * Restore persisted metrics/adaptive state (safe-to-resume only).
- * Queued/in-flight requests are intentionally NOT restored, since it is
- * uncertain whether the upstream completed them after a crash.
  *
  * The restored adaptive rate is applied to the scheduler so pacing reflects
  * the persisted rate, and dispatch timestamps are restored so the rolling

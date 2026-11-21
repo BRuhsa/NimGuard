@@ -208,32 +208,35 @@ export class Dashboard {
   /**
    * Draw (or redraw) the panel in place.
    *
-   * Only the panel's own lines are touched: the cursor moves up over the
-   * previous panel, and each line is cleared (`ESC[2K`) and rewritten only
-   * when its rendered text changed. Unchanged lines are left as they are and
-   * the cursor merely advances, so a once-per-second refresh does not repaint
-   * the whole panel.
+   * Only the panel's own lines are touched. When `fromTop` is false (the
+   * default) the cursor is expected to be at the panel's bottom line, so the
+   * cursor moves up over the panel first. When `fromTop` is true the cursor is
+   * already at the panel's top line (used by `log()` to avoid pushing the
+   * panel down when a log line is inserted above it).
+   *
+   * Each line is cleared (`ESC[2K`) and rewritten only when its rendered text
+   * changed. Unchanged lines are left as they are and the cursor merely
+   * advances, so a once-per-second refresh does not repaint the whole panel.
+   * @param {{fromTop?: boolean}} [opts]
    */
-  draw() {
+  draw({ fromTop = false } = {}) {
     const lines = this._lines();
     let buf = '';
 
-    if (this.visible) {
+    if (this.visible && !fromTop) {
       buf += `${ESC}${this.visibleHeight}A`;
-      for (let i = 0; i < lines.length; i++) {
-        if (this.lastLines[i] === lines[i]) {
-          // Unchanged: leave the row alone and just advance past it.
-          buf += '\n';
-        } else {
-          buf += `${ESC}2K${lines[i]}\n`;
-        }
-      }
-      // The panel may have shrunk (resize changes the heatmap row count);
-      // clear any rows left over from the previous, taller panel.
-      if (lines.length < this.visibleHeight) buf += `${ESC}J`;
-    } else {
-      for (const line of lines) buf += `${ESC}2K${line}\n`;
     }
+    for (let i = 0; i < lines.length; i++) {
+      if (this.visible && this.lastLines[i] === lines[i]) {
+        // Unchanged: leave the row alone and just advance past it.
+        buf += '\n';
+      } else {
+        buf += `${ESC}2K${lines[i]}\n`;
+      }
+    }
+    // The panel may have shrunk (resize changes the heatmap row count);
+    // clear any rows left over from the previous, taller panel.
+    if (lines.length < this.visibleHeight) buf += `${ESC}J`;
 
     this.output.write(buf);
     this.visible = true;
@@ -242,14 +245,23 @@ export class Dashboard {
   }
 
   /**
-   * Write a log line above the panel and redraw it. Used as the text-mode log
-   * sink so ordinary log output scrolls above the pinned region.
+   * Write a log line just above the pinned panel and redraw the panel in
+   * place. The panel stays at the same screen rows so it remains pinned to
+   * the bottom; only the line immediately above it is overwritten with the
+   * new log entry.
    * @param {string} line
    */
   log(line) {
-    if (this.visible) this._erase();
-    this.output.write(String(line) + '\n');
-    this.draw();
+    if (this.visible) {
+      // Move to the line just above the panel top, clear it, and write the
+      // log line there. The cursor then sits at the panel top, ready to
+      // redraw the panel in place without pushing it down.
+      this.output.write(`${ESC}${this.visibleHeight + 1}A`);
+      this.output.write(`${ESC}2K${String(line)}\n`);
+      this.draw({ fromTop: true });
+    } else {
+      this.output.write(String(line) + '\n');
+    }
   }
 
   /** Start the panel and its once-per-second refresh. */

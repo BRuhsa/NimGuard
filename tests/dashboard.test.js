@@ -100,7 +100,7 @@ describe('dashboard', () => {
     }
   });
 
-  test('log() erases the panel, writes the line, and redraws below it', () => {
+  test('log() writes a line just above the panel and redraws in place without pushing the panel down', () => {
     const out = new FakeStream(100);
     const d = new Dashboard({ ...fixture(), output: out, color: false });
     d.draw();
@@ -110,10 +110,33 @@ describe('dashboard', () => {
 
     const sequence = out.writes.join('');
     assert.ok(sequence.includes('upstream_success'), 'log line is written');
-    assert.match(sequence, /\u001b\[\d+A/, 'cursor moves up over the panel');
-    assert.ok(sequence.includes('\u001b[J'), 'cleared to end of screen before writing');
-    assert.ok(sequence.indexOf('upstream_success') < sequence.lastIndexOf('requests/sec'),
-      'the panel is redrawn after the log line');
+    // Cursor moves up one past the panel height (panel height + 1 line above)
+    assert.match(sequence, new RegExp(`\\u001b\\[${d.visibleHeight + 1}A`), 'cursor moves up to one above the panel');
+    assert.ok(!sequence.includes('\u001b[J'), 'no full-screen clear; panel stays pinned');
+    // After the log line, only cursor advances follow (unchanged panel lines skipped)
+    const afterLog = sequence.slice(sequence.indexOf('upstream_success') + 'upstream_success\n'.length);
+    assert.ok(/^\n*$/.test(afterLog), 'only newline advances follow the log line (panel not repainted)');
+    d.stop();
+  });
+
+  test('log() does not push the panel down on repeated calls', () => {
+    const out = new FakeStream(100);
+    const d = new Dashboard({ ...fixture(), output: out, color: false });
+    d.draw();
+    out.clear();
+
+    d.log('line one');
+    const first = out.writes.join('');
+    out.clear();
+    d.log('line two');
+    const second = out.writes.join('');
+
+    // Both log() calls move the cursor up by the same amount (panel height + 1),
+    // so the panel stays at the same screen rows instead of creeping down.
+    const firstMove = first.match(/\u001b\[(\d+)A/);
+    const secondMove = second.match(/\u001b\[(\d+)A/);
+    assert.ok(firstMove && secondMove, 'both calls move the cursor up');
+    assert.strictEqual(firstMove[1], secondMove[1], 'same cursor-up distance = no panel creep');
     d.stop();
   });
 
