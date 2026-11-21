@@ -35,10 +35,11 @@ control behavior. Ready for local development use on Windows.
   `--text`, `--json` to force). Logs never record API keys or prompt contents.
 - **Pinned dashboard** — on an interactive terminal the proxy keeps a fixed panel at the bottom
   with the endpoint, rate/concurrency settings, live counters (in-flight, queued, 429s, retries,
-  average latency, cooldown, uptime), and a 60-second requests-per-second heatmap. Log lines scroll
-  above the panel. The heatmap is oldest → newest with the newest second in the bottom-right cell,
-  and its width follows the terminal. Disabled when output is piped or JSON so logs stay
-  machine-parseable.
+  average latency, cooldown, uptime), and a 10-second requests-per-second heatmap (shown over a
+  30-second dashboard window). The most recent 10 log lines appear above the panel; older lines
+  are discarded so the terminal never floods. The heatmap is oldest → newest with the newest
+  second in the bottom-right cell, and its width follows the terminal. Disabled when output is
+  piped or JSON so logs stay machine-parseable.
 - **Graceful shutdown** — In-flight requests complete; optional state persistence survives restart.
 - **Security** — Binds to localhost (`127.0.0.1`) by default; API key from
   environment variable; secrets never logged. Binding to an external interface
@@ -125,9 +126,10 @@ npm start -- --target-rpm 15 --json
 
 **Output modes.** On an interactive terminal the proxy draws a pinned dashboard:
 a fixed panel at the bottom holding the startup summary, live counters, and the
-60-second request heatmap, while ordinary log lines scroll above it. When output
-is piped or redirected it switches to JSON automatically, so log files stay
-machine-parseable. The mode can be forced:
+10-second request heatmap (shown over a 30-second dashboard window), while the
+most recent 10 log lines appear above it. When output is piped or redirected it
+switches to JSON automatically, so log files stay machine-parseable. The mode can
+be forced:
 
 | Flag | Mode |
 |---|---|
@@ -174,16 +176,16 @@ upstream https://integrate.api.nvidia.com/v1
 rate 28→30 RPM  ·  30 ceiling  ·  concurrency 2  ·  queue 20
 in-flight 1  ·  queued 3  ·  429s 2  ·  retries 1
 avg 120ms  ·  cooldown 0s  ·  up 00:04  ·  persistence off
-requests/sec — 42 total · 7 peak/s (last 60s)
-█ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █
-█ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █
+requests/sec — 42 total · 7 peak/s (last 30s)
+█ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █ █
 
-█ 0   █ 1-2   █ 3-4   █ 5-7   █ 8-10   █ 11+
+
+█ 0   █ 1-2   █ 3-4   █ 5+
 ```
 
 The heatmap counts upstream dispatches (including retries), not arrivals, so
-queued or abandoned requests that never leave the proxy do not inflate it. Its
-width follows the terminal; colors are omitted when color is disabled.
+width follows the terminal; colors are omitted when color is disabled. Only the
+10 most recent log lines are kept above the panel.
 
 Configuration errors, unknown options, and a busy port are reported as a
 plain message on stderr with exit status 1.

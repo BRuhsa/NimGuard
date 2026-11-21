@@ -82,7 +82,7 @@ describe('request heatmap', () => {
     const out = h.render({ columns: 10, rows: 1, legend: false });
     const cells = out.split('\n')[1].split(' ');
     assert.ok(cells[0].includes('\u001b[38;5;238m'), 'oldest (0) is the idle leftmost cell');
-    assert.ok(cells[9].includes('\u001b[38;5;40m'), 'newest (9) is the brightest rightmost cell');
+    assert.ok(cells[9].includes('\u001b[38;5;196m'), 'newest (9) is the hottest rightmost cell');
   });
 
   test('render pads the oldest side when the grid is larger than the window', () => {
@@ -90,15 +90,28 @@ describe('request heatmap', () => {
     h.snapshot = () => [5, 0]; // newest first → series [0, 5]
     const cells = h.render({ columns: 4, rows: 1, legend: false }).split('\n')[1].split(' ');
     assert.ok(cells[0].includes('\u001b[38;5;238m'), 'padded idle cell on the left');
-    assert.ok(cells[3].includes('\u001b[38;5;34m'), 'newest stays bottom-right');
+    assert.ok(cells[3].includes('\u001b[38;5;196m'), 'newest stays bottom-right');
   });
 
   test('render drops the oldest buckets when the grid is smaller than the window', () => {
     const h = new RequestHeatmap({ windowSeconds: 4 });
     h.snapshot = () => [5, 2, 1, 0]; // newest first → series [0, 1, 2, 5]
     const cells = h.render({ columns: 2, rows: 1, legend: false }).split('\n')[1].split(' ');
-    assert.ok(cells[0].includes('\u001b[38;5;22m'), 'shows the recent bucket (2), not the oldest');
-    assert.ok(cells[1].includes('\u001b[38;5;34m'), 'newest stays rightmost');
+    assert.ok(cells[0].includes('\u001b[38;5;34m'), 'shows the recent bucket (2), not the oldest');
+    assert.ok(cells[1].includes('\u001b[38;5;196m'), 'newest stays rightmost');
+  });
+
+  test('legend has four distinct intensity levels', () => {
+    const h = new RequestHeatmap({ windowSeconds: 10 });
+    const out = h.render({ columns: 10, rows: 1 });
+    const legend = out.split('\n').at(-1);
+    for (const label of ['0', '1-2', '3-4', '5+']) {
+      assert.ok(legend.includes(label), `legend includes ${label}`);
+    }
+    for (const code of ['38;5;238', '38;5;34', '38;5;220', '38;5;196']) {
+      assert.ok(legend.includes(`\u001b[${code}m`), `legend uses color ${code}`);
+    }
+    assert.ok(!legend.includes('11+'), 'old six-level labels are gone');
   });
 
   test('render({ color: false }) emits plain blocks without ANSI', () => {

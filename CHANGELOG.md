@@ -19,8 +19,8 @@ project adheres to Semantic Versioning where applicable.
   - `src/upstream.js` — upstream API client with streaming support
   - `src/metrics.js` — in-process metrics collector
   - `src/persistence.js` — optional state persistence (JSON)
-  - `src/heatmap.js` — 60-second requests-per-second ring buffer and ANSI
-    block heatmap
+  - `src/heatmap.js` — 10-second requests-per-second ring buffer and ANSI
+    block heatmap (dashboard shows a 30-second window)
   - `src/dashboard.js` — pinned bottom dashboard: startup summary, live
     counters, and the request heatmap
   - `src/proxy.js` — OpenAI-compatible HTTP proxy server with streaming

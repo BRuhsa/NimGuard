@@ -9,7 +9,8 @@ needed (stdlib-only).
 
 - `src/` — application source: `cli.js` (flags, config overrides, usage text),
   `terminal.js` (color policy, ANSI styling, alignment), `dashboard.js` (pinned
-  terminal dashboard), `heatmap.js` (60-second request heatmap), `config.js`,
+  terminal dashboard), `heatmap.js` (10-second request heatmap, 30-second
+  dashboard display), `config.js`,
   `logger.js`, `scheduler.js`, `retry.js`, `adaptive.js`, `upstream.js`,
   `metrics.js`, `persistence.js`, `proxy.js` (HTTP surface: routing + status),
   `request.js` (per-request pipeline + exactly-once bookkeeping), `response.js`

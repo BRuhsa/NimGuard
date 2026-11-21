@@ -153,17 +153,18 @@ ignored; the proxy starts with fresh state.
   `dashboard.js` owns a fixed region at the bottom of the terminal and redraws
   it once per second: the endpoint/status URLs, rate/concurrency settings, live
   counters (in-flight, queued, 429s, retries, average latency, cooldown,
-  uptime), and a 60-second requests-per-second heatmap. Log lines are handed to
-  the dashboard through `logger.setTextSink()`; each is written above the panel
-  and the panel is redrawn below it. The panel is erased on shutdown. Redraws
+  uptime), and a 10-second requests-per-second heatmap shown over a
+  30-second dashboard window. The most recent 10 log lines appear above the
+  panel; older lines are discarded. The panel is erased on shutdown. Redraws
   use relative cursor movement (`ESC[{n}A`) and erase-to-end-of-screen
   (`ESC[J`) so no cursor-position query (and no terminal reply) is required.
 
-- **Request heatmap** — `heatmap.js` keeps a 60-bucket ring buffer indexed by
-  Unix second. Buckets are rendered oldest → newest, left-to-right then
-  top-to-bottom, so the newest second is the bottom-right cell. Color intensity
-  reflects request volume (dim gray → dark green → green → light green →
-  brighter green → brightest green); colors are omitted when color is
+- **Request heatmap** — `heatmap.js` keeps a 10-bucket ring buffer indexed by
+  Unix second (10-second recording window). Buckets are rendered oldest →
+  newest, left-to-right then top-to-bottom, so the newest second is the
+  bottom-right cell. The dashboard shows a 30-second window, padding the
+  oldest side with idle cells. Four intensity levels with distinct colors
+  (dim gray → green → yellow → red); colors are omitted when color is
   disabled. The grid width follows the terminal (more columns on wide
   terminals), padding the oldest side with idle cells or dropping the oldest
   buckets when the grid size and window differ. `request.js` records a count

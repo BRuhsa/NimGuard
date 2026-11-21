@@ -104,18 +104,20 @@ describe('dashboard', () => {
     const out = new FakeStream(100);
     const d = new Dashboard({ ...fixture(), output: out, color: false });
     d.draw();
+    const beforeHeight = d.visibleHeight;
     out.clear();
 
     d.log('INFO [app] upstream_success');
 
     const sequence = out.writes.join('');
     assert.ok(sequence.includes('upstream_success'), 'log line is written');
-    // Cursor moves up one past the panel height (panel height + 1 line above)
-    assert.match(sequence, new RegExp(`\\u001b\\[${d.visibleHeight + 1}A`), 'cursor moves up to one above the panel');
+    // Cursor moves up over the previous region height (panel height before this log line)
+    assert.match(sequence, new RegExp(`\\u001b\\[${beforeHeight}A`), 'cursor moves up to one above the panel');
     assert.ok(!sequence.includes('\u001b[J'), 'no full-screen clear; panel stays pinned');
-    // After the log line, only cursor advances follow (unchanged panel lines skipped)
-    const afterLog = sequence.slice(sequence.indexOf('upstream_success') + 'upstream_success\n'.length);
-    assert.ok(/^\n*$/.test(afterLog), 'only newline advances follow the log line (panel not repainted)');
+    // The panel lines are redrawn below the log line (region grew by one line)
+    assert.ok(sequence.includes('nimvidia-limiter'), 'panel is redrawn after the log line');
+    // After logging, the region includes the log line; height should be stable on further logs
+    assert.strictEqual(d.visibleHeight, beforeHeight + 1, 'region grows by exactly one log line');
     d.stop();
   });
 
@@ -125,13 +127,17 @@ describe('dashboard', () => {
     d.draw();
     out.clear();
 
+    // Pre-fill the bounded log buffer so the region height is stable.
+    for (let i = 0; i < 10; i++) d.log(`buffer line ${i}`);
+    out.clear();
+
     d.log('line one');
     const first = out.writes.join('');
     out.clear();
     d.log('line two');
     const second = out.writes.join('');
 
-    // Both log() calls move the cursor up by the same amount (panel height + 1),
+    // Both log() calls move the cursor up by the same amount (stable region height),
     // so the panel stays at the same screen rows instead of creeping down.
     const firstMove = first.match(/\u001b\[(\d+)A/);
     const secondMove = second.match(/\u001b\[(\d+)A/);

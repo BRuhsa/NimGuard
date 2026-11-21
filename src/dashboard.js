@@ -1,16 +1,16 @@
 /**
  * Pinned terminal dashboard for interactive text mode.
  *
- * The dashboard owns a fixed region at the bottom of the terminal. Log lines
- * scroll above it: before a log line is written the panel is erased, the line
- * is written at the cursor, and the panel is redrawn below. The panel refreshes
- * once per second.
+ * The dashboard owns a fixed region at the bottom of the terminal: a bounded
+ * log area (the most recent log lines, oldest discarded) followed by the
+ * status panel and a 10-second request heatmap. The region refreshes once per
+ * second and is erased on shutdown.
  *
  * This is deliberately not a cursor-hacked overlay inside the log stream: the
- * panel is the only owner of its region, every write goes through the same
- * erase → write → redraw sequence, and the region is erased on shutdown. It is
- * only used when stdout is a TTY; callers fall back to plain text lines or
- * JSON otherwise.
+ * dashboard owns the whole region, every write goes through the same
+ * erase → redraw sequence, and log lines never accumulate beyond the bounded
+ * buffer. It is only used when stdout is a TTY; callers fall back to plain
+ * text lines or JSON otherwise.
  *
  * Rendering is stdlib-only ANSI: relative cursor movement (ESC[{n}A) and
  * erase-to-end-of-screen (ESC[J) avoid a cursor-position query, which would
@@ -26,7 +26,9 @@ import {
 } from './terminal.js';
 
 const ESC = '\u001b[';
-const WINDOW_SECONDS = 60;
+const FALLBACK_WINDOW_SECONDS = 10;
+const DASHBOARD_HEATMAP_WINDOW_SECONDS = 30;
+const MAX_LOG_LINES = 10;
 const REFRESH_MS = 1000;
 
 /**
@@ -84,8 +86,8 @@ function formatCooldown(ms) {
 }
 
 /**
- * Fixed bottom dashboard: static banner, live counters, and the 60-second
- * request heatmap.
+ * Fixed bottom dashboard: bounded recent-log region, static banner, live
+ * counters, and the 10-second request heatmap.
  */
 export class Dashboard {
   /**
@@ -127,13 +129,31 @@ export class Dashboard {
     this.visible = false;
     this.visibleHeight = 0;
     this.lastLines = [];
+    this.logLines = [];
     this.timer = null;
     this.onResize = null;
   }
 
   /**
-   * Build the panel lines (one terminal line each; never wider than the
-   * terminal, so the panel height is exact).
+   * How many recent log lines fit above the panel on this terminal. Falls back
+   * to the full bounded buffer when the terminal height is unknown (tests,
+   * non-TTY streams).
+   * @param {number} panelHeight
+   * @returns {number}
+   */
+  _maxVisibleLogs(panelHeight) {
+    const rows = Number.isInteger(this.output?.rows) && this.output.rows > 0
+      ? this.output.rows
+      : 0;
+    if (rows <= 0) return MAX_LOG_LINES;
+    // Keep at least one row below the region for the shell prompt/cursor.
+    return Math.max(0, Math.min(MAX_LOG_LINES, rows - panelHeight - 1));
+  }
+
+  /**
+   * Build the dashboard region: the bounded recent-log lines followed by the
+   * status panel and heatmap. Every line is one terminal row and no wider than
+   * the terminal, so the region height is exact.
    * @returns {string[]}
    */
   _lines() {
@@ -154,10 +174,15 @@ export class Dashboard {
     const origin = `http://${host}:${cfg.listenPort}`;
     const dot = s.dim('·');
 
-    const columns = Math.max(10, Math.min(WINDOW_SECONDS, Math.floor((width - 2) / 2)));
-    const rows = Math.max(1, Math.min(6, Math.ceil(WINDOW_SECONDS / columns)));
+    const windowSeconds = this.heatmap?.windowSeconds ?? FALLBACK_WINDOW_SECONDS;
+    // The dashboard displays a wider history than the heatmap's recording
+    // window, so older cells render as idle while the newest activity stays
+    // bottom-right.
+    const displayWindowSeconds = DASHBOARD_HEATMAP_WINDOW_SECONDS;
+    const columns = Math.max(10, Math.min(displayWindowSeconds, Math.floor((width - 2) / 2)));
+    const rows = Math.max(1, Math.min(6, Math.ceil(displayWindowSeconds / columns)));
 
-    const lines = [
+    const panelLines = [
       s.dim(rule(width)),
       `${s.bold(`nimvidia-limiter v${this.version}`)}${s.dim('  rate-limit proxy for NVIDIA NIM')}`,
       `${s.cyan('endpoint')} ${origin}/v1  ${dot}  ${s.cyan('status')} ${origin}/_/status`,
@@ -176,10 +201,17 @@ export class Dashboard {
         `${s.cyan('persistence')} ${cfg.persistenceEnabled ? 'on' : 'off'}`,
     ];
 
-    const heat = this.heatmap.render({ label: 'requests/sec', columns, rows, color: this.color });
-    lines.push(...heat.split('\n'));
+    const heat = this.heatmap.render({ label: 'requests/sec', columns, rows, color: this.color, windowSeconds: displayWindowSeconds });
+    panelLines.push(...heat.split('\n'));
 
-    return lines.map((line) => fitLine(line, maxLine));
+    // Recent log lines sit above the panel. The buffer is capped at
+    // MAX_LOG_LINES and further trimmed to the space the terminal can show.
+    const visibleLogs = this._maxVisibleLogs(panelLines.length);
+    const logLines = this.logLines
+      .slice(-visibleLogs)
+      .map((line) => fitLine(line, maxLine));
+
+    return [...logLines, ...panelLines.map((line) => fitLine(line, maxLine))];
   }
 
   /** The rendered panel as a single string (no trailing newline). */
@@ -193,9 +225,8 @@ export class Dashboard {
   }
 
   /**
-   * Erase the previously drawn panel, leaving the cursor at its first line.
-   * Used when something other than the panel will be written in its place
-   * (a log line) or when the panel is going away (shutdown).
+   * Erase the whole dashboard region, leaving the cursor at its first line.
+   * Used on shutdown so the pinned region does not outlive the process.
    */
   _erase() {
     if (!this.visible) return;
@@ -206,37 +237,34 @@ export class Dashboard {
   }
 
   /**
-   * Draw (or redraw) the panel in place.
+   * Draw (or redraw) the dashboard region in place.
    *
-   * Only the panel's own lines are touched. When `fromTop` is false (the
-   * default) the cursor is expected to be at the panel's bottom line, so the
-   * cursor moves up over the panel first. When `fromTop` is true the cursor is
-   * already at the panel's top line (used by `log()` to avoid pushing the
-   * panel down when a log line is inserted above it).
-   *
-   * Each line is cleared (`ESC[2K`) and rewritten only when its rendered text
-   * changed. Unchanged lines are left as they are and the cursor merely
-   * advances, so a once-per-second refresh does not repaint the whole panel.
-   * @param {{fromTop?: boolean}} [opts]
+   * The cursor is expected at the bottom of the previous region, so it moves
+   * up over it first. Each line is cleared (`ESC[2K`) and rewritten only when
+   * its rendered text changed. Unchanged lines are left as they are and the
+   * cursor merely advances, so a once-per-second refresh does not repaint the
+   * whole region.
    */
-  draw({ fromTop = false } = {}) {
+  draw() {
     const lines = this._lines();
     let buf = '';
 
-    if (this.visible && !fromTop) {
+    if (this.visible) {
       buf += `${ESC}${this.visibleHeight}A`;
-    }
-    for (let i = 0; i < lines.length; i++) {
-      if (this.visible && this.lastLines[i] === lines[i]) {
-        // Unchanged: leave the row alone and just advance past it.
-        buf += '\n';
-      } else {
-        buf += `${ESC}2K${lines[i]}\n`;
+      for (let i = 0; i < lines.length; i++) {
+        if (this.lastLines[i] === lines[i]) {
+          // Unchanged: leave the row alone and just advance past it.
+          buf += '\n';
+        } else {
+          buf += `${ESC}2K${lines[i]}\n`;
+        }
       }
+      // The region may have shrunk (resize changes the heatmap row count);
+      // clear any rows left over from the previous, taller region.
+      if (lines.length < this.visibleHeight) buf += `${ESC}J`;
+    } else {
+      for (const line of lines) buf += `${ESC}2K${line}\n`;
     }
-    // The panel may have shrunk (resize changes the heatmap row count);
-    // clear any rows left over from the previous, taller panel.
-    if (lines.length < this.visibleHeight) buf += `${ESC}J`;
 
     this.output.write(buf);
     this.visible = true;
@@ -245,23 +273,15 @@ export class Dashboard {
   }
 
   /**
-   * Write a log line just above the pinned panel and redraw the panel in
-   * place. The panel stays at the same screen rows so it remains pinned to
-   * the bottom; only the line immediately above it is overwritten with the
-   * new log entry.
+   * Record a log line in the bounded region above the panel and redraw.
+   * Only the most recent MAX_LOG_LINES lines are kept; older entries are
+   * discarded, so ordinary request logging cannot flood the terminal.
    * @param {string} line
    */
   log(line) {
-    if (this.visible) {
-      // Move to the line just above the panel top, clear it, and write the
-      // log line there. The cursor then sits at the panel top, ready to
-      // redraw the panel in place without pushing it down.
-      this.output.write(`${ESC}${this.visibleHeight + 1}A`);
-      this.output.write(`${ESC}2K${String(line)}\n`);
-      this.draw({ fromTop: true });
-    } else {
-      this.output.write(String(line) + '\n');
-    }
+    this.logLines.push(String(line));
+    if (this.logLines.length > MAX_LOG_LINES) this.logLines.shift();
+    this.draw();
   }
 
   /** Start the panel and its once-per-second refresh. */

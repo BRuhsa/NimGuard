@@ -145,9 +145,10 @@ indefinitely.
 
 **Decision:** On an interactive terminal the default presentation is a pinned
 bottom dashboard owned by `dashboard.js`: a startup summary, live counters, and
-a 60-second request heatmap. Log lines are routed through the logger's text
-sink so they scroll above the panel. Non-TTY output falls back to scrolling
-text (`--text`) or JSON (`--json`); `--quiet` disables both banner and panel.
+a 10-second request heatmap shown over a 30-second dashboard window. The most
+recent 10 log lines appear above the panel; older lines are discarded.
+Non-TTY output falls back to scrolling text (`--text`) or JSON (`--json`);
+`--quiet` disables both banner and panel.
 
 **Context:** The previous approach re-rendered the heatmap inside the log
 stream with ANSI cursor save/restore (`ESC[s`/`ESC[u`). Interleaving that with

@@ -1,38 +1,35 @@
 /**
- * Rolling request activity heatmap for the terminal log stream.
+ * Rolling request activity heatmap for the terminal dashboard.
  *
  * Tracks requests per second over a rolling window and renders a
  * GitHub-style ANSI block heatmap suitable for live terminal output.
  * Each block is one second; color intensity reflects request volume:
- * dim gray (0) → dark green → green → light green → brighter green.
+ * dim gray (0) → green (1-2) → yellow (3-4) → red (5+).
  *
  * Buckets are displayed oldest → newest (left → right, top → bottom), so the
  * newest second is the bottom-right cell, matching how activity grids read.
  */
 
-const WINDOW_SECONDS = 60;
+const WINDOW_SECONDS = 10;
 const BLOCK = '█';
 const RESET = '\u001b[0m';
 
-// ANSI 256-color foreground codes, from idle to peak intensity.
+// ANSI 256-color foreground codes, from idle to peak intensity. Four levels
+// with distinct hues so the legend stays readable at a glance.
 const INTENSITY_COLORS = [
-  '\u001b[38;5;238m', // 0   : dim gray
-  '\u001b[38;5;22m',  // 1-2 : dark green
-  '\u001b[38;5;28m',  // 3-4 : green
-  '\u001b[38;5;34m',  // 5-7 : light green
-  '\u001b[38;5;40m',  // 8-10: brighter green
-  '\u001b[38;5;46m',  // 11+ : brightest green
+  '\u001b[38;5;238m', // 0    : dim gray
+  '\u001b[38;5;34m',  // 1-2  : green
+  '\u001b[38;5;220m', // 3-4  : yellow
+  '\u001b[38;5;196m', // 5+   : red
 ];
 
-const INTENSITY_LABELS = ['0', '1-2', '3-4', '5-7', '8-10', '11+'];
+const INTENSITY_LABELS = ['0', '1-2', '3-4', '5+'];
 
 function colorFor(count) {
   if (count <= 0) return INTENSITY_COLORS[0];
   if (count <= 2) return INTENSITY_COLORS[1];
   if (count <= 4) return INTENSITY_COLORS[2];
-  if (count <= 7) return INTENSITY_COLORS[3];
-  if (count <= 10) return INTENSITY_COLORS[4];
-  return INTENSITY_COLORS[5];
+  return INTENSITY_COLORS[3];
 }
 
 /**
@@ -124,9 +121,12 @@ export class RequestHeatmap {
    * @param {number} [opts.rows=5] - block rows
    * @param {boolean} [opts.legend=true] - append the intensity legend
    * @param {boolean} [opts.color=true] - emit ANSI colors (false: plain blocks)
+   * @param {number} [opts.windowSeconds] - override the window shown in the
+   *   header label (defaults to this.windowSeconds). Used by the dashboard to
+   *   display a wider history than the heatmap's recording window.
    * @returns {string}
    */
-  render({ label = 'Requests/sec', columns = 12, rows = 5, legend = true, color = true } = {}) {
+  render({ label = 'Requests/sec', columns = 12, rows = 5, legend = true, color = true, windowSeconds } = {}) {
     const paint = (value) => (color ? `${colorFor(value)}${BLOCK}${RESET}` : BLOCK);
     const series = this.series();
     const total = series.reduce((a, b) => a + b, 0);
@@ -154,8 +154,9 @@ export class RequestHeatmap {
       grid.push(rowCells.join(' '));
     }
 
+    const displayWindow = windowSeconds ?? this.windowSeconds;
     const lines = [
-      `${label} — ${total} total · ${peak} peak/s (last ${this.windowSeconds}s)`,
+      `${label} — ${total} total · ${peak} peak/s (last ${displayWindow}s)`,
       ...grid,
     ];
 
