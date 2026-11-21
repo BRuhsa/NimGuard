@@ -6,9 +6,13 @@
  * state persistence.
  */
 
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 import { loadDotEnv, loadConfig } from './config.js';
 import { child, logFormat } from './logger.js';
-import { parseArgs, usage, readVersion } from './cli.js';
+import { parseArgs, usage, readVersion, nearestFlag } from './cli.js';
+import { colorEnabled, createStyler, padRight } from './terminal.js';
 import { Metrics } from './metrics.js';
 import { Scheduler } from './scheduler.js';
 import { AdaptiveRateController } from './adaptive.js';
@@ -16,37 +20,63 @@ import { UpstreamClient } from './upstream.js';
 import * as retry from './retry.js';
 import { createProxy } from './proxy.js';
 import { loadState, saveState } from './persistence.js';
+import { heatmap } from './heatmap.js';
 
 const logger = child({ component: 'app' });
 const VERSION = readVersion();
 
 /**
- * Human-readable startup summary, printed once the server is listening and
- * only when logs are in text mode (JSON output stays machine-parseable).
- * @param {object} config
+ * Whether LISTEN_HOST binds to an external (non-loopback) interface.
+ * Wildcard addresses (0.0.0.0, ::, empty) and any specific LAN/public IP
+ * expose the proxy to the network; loopback addresses (127.*, ::1,
+ * localhost) do not.
+ * @param {string} host
+ * @returns {boolean}
  */
-function printBanner(config) {
+export function isExternalListenHost(host) {
+  const h = String(host || '').toLowerCase();
+  if (h === '0.0.0.0' || h === '::' || h === '') return true;
+  if (h === 'localhost' || h === '::1') return false;
+  if (h.startsWith('127.')) return false;
+  return true;
+}
+
+/**
+ * Human-readable startup summary, printed once the server is listening,
+ * only when logs are in text mode, and only when the banner is not quieted.
+ * JSON output stays machine-parseable.
+ * @param {object} config
+ * @param {{quiet?: boolean}} [opts]
+ */
+function printBanner(config, { quiet = false } = {}) {
+  if (quiet) return;
+
+  const styler = createStyler({ color: colorEnabled(process.stdout) });
   const wildcard = config.listenHost === '0.0.0.0' || config.listenHost === '::';
   const host = wildcard ? '127.0.0.1' : config.listenHost;
   const origin = `http://${host}:${config.listenPort}`;
+
+  const rows = [
+    ['Endpoint', `${origin}/v1`],
+    ['Status', `${origin}/_/status`],
+    ['Upstream', config.baseUrl],
+    ['Rate budget', `${config.targetRpm} RPM target / ${config.effectiveRpmCeiling} effective ceiling`],
+    ['Safety margin', `${config.assumedRpmCeiling} assumed − ${Math.round(config.safetyMargin * 100)}% margin`],
+    ['Concurrency', `${config.maxInFlight} in flight · queue ${config.maxQueued}`],
+    ['API key', 'configured (injected upstream; never logged)'],
+    ['Logging', `${logFormat()} at ${config.logLevel}`],
+    ['Persistence', config.persistenceEnabled ? config.persistencePath : 'disabled'],
+  ];
+  const labelWidth = Math.max(...rows.map(([label]) => label.length));
+
   const lines = [
     '',
-    `nimvidia-limiter v${VERSION} — rate-limit proxy for NVIDIA NIM`,
+    `${styler.bold(`nimvidia-limiter v${VERSION}`)}${styler.dim('  rate-limit proxy for NVIDIA NIM')}`,
     '',
-    `  Endpoint      ${origin}/v1`,
-    `  Status        ${origin}/_/status`,
-    `  Upstream      ${config.baseUrl}`,
-    `  Rate budget   ${config.targetRpm} RPM target / ${config.effectiveRpmCeiling} effective ` +
-      `ceiling (${config.assumedRpmCeiling} assumed − ${Math.round(config.safetyMargin * 100)}% margin) · ` +
-      `${config.maxInFlight} in flight · queue ${config.maxQueued}`,
-    '  API key       configured (injected upstream; never logged)',
-    `  Logging       ${logFormat()} at ${config.logLevel} — pass --json for one JSON object per line`,
-    `  Persistence   ${config.persistenceEnabled ? config.persistencePath : 'disabled'}`,
+    ...rows.map(([label, value]) => `  ${styler.cyan(padRight(label, labelWidth))}  ${value}`),
     '',
-    '  Point your client at the Endpoint above:',
-    `  base URL ${origin}/v1, API key any non-empty placeholder.`,
-    '',
-    '  Press Ctrl+C to stop.',
+    styler.dim(`  Point your client at ${origin}/v1 with any non-empty API key placeholder.`),
+    styler.dim('  Press Ctrl+C to stop.'),
     '',
   ];
   process.stdout.write(lines.join('\n'));
@@ -93,12 +123,36 @@ function buildComponents(config) {
  * Queued/in-flight requests are intentionally NOT restored, since it is
  * uncertain whether the upstream completed them after a crash.
  */
-async function restoreState(persistencePath, metrics, adaptive) {
+/**
+ * Restore persisted metrics/adaptive state (safe-to-resume only).
+ * Queued/in-flight requests are intentionally NOT restored, since it is
+ * uncertain whether the upstream completed them after a crash.
+ *
+ * The restored adaptive rate is applied to the scheduler so pacing reflects
+ * the persisted rate, and dispatch timestamps are restored so the rolling
+ * window retains continuity across restarts (stale timestamps fall out of
+ * the window on first use).
+ * @param {string} persistencePath
+ * @param {import('./metrics.js').Metrics} metrics
+ * @param {import('./adaptive.js').AdaptiveRateController} adaptive
+ * @param {import('./scheduler.js').Scheduler} scheduler
+ */
+async function restoreState(persistencePath, metrics, adaptive, scheduler) {
   try {
     const state = await loadState(persistencePath);
     if (!state) return;
     if (state.metrics) metrics.restore(state.metrics);
-    if (state.adaptive) Object.assign(adaptive, state.adaptive);
+    if (state.adaptive) {
+      Object.assign(adaptive, state.adaptive);
+      // Apply the restored effective RPM to the scheduler so the rolling
+      // window pacing reflects the persisted rate instead of starting fresh.
+      adaptive.applyTo(scheduler);
+    }
+    if (Array.isArray(state.timestamps)) {
+      scheduler.timestamps = state.timestamps
+        .filter((ts) => Number.isFinite(ts))
+        .sort((a, b) => a - b);
+    }
     logger.info({ event: 'state_restored', source: persistencePath });
   } catch (err) {
     if (err.code !== 'ENOENT') {
@@ -109,20 +163,37 @@ async function restoreState(persistencePath, metrics, adaptive) {
 
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
+  const stderrStyle = createStyler({ color: colorEnabled(process.stderr) });
 
   // Informational flags work without a valid .env or configuration.
   if (opts.help) {
-    process.stdout.write(usage());
+    process.stdout.write(usage({ color: colorEnabled(process.stdout) }));
     return;
   }
   if (opts.version) {
     process.stdout.write(VERSION + '\n');
     return;
   }
+
+  if (opts.errors.length > 0) {
+    for (const message of opts.errors) {
+      console.error(`${stderrStyle.red('error:')} ${message}`);
+    }
+    console.error(`${stderrStyle.dim('hint:')} run \`npm start -- --help\` to see the available options.`);
+    process.exit(1);
+  }
+
   if (opts.unknown.length > 0) {
-    const plural = opts.unknown.length > 1 ? 's' : '';
-    console.error(`Unknown option${plural}: ${opts.unknown.join(', ')}`);
-    console.error('Run `node src/index.js --help` to see the available options.');
+    for (const arg of opts.unknown) {
+      if (arg.startsWith('-')) {
+        const suggestion = nearestFlag(arg);
+        const suffix = suggestion ? ` — did you mean \`${suggestion}\`?` : '';
+        console.error(`${stderrStyle.red('error:')} unknown option \`${arg}\`${suffix}`);
+      } else {
+        console.error(`${stderrStyle.red('error:')} unexpected argument \`${arg}\``);
+      }
+    }
+    console.error(`${stderrStyle.dim('hint:')} run \`npm start -- --help\` to see the available options.`);
     process.exit(1);
   }
 
@@ -130,16 +201,20 @@ async function main() {
   if (opts.json) process.env.LOG_FORMAT = 'json';
   else if (opts.text) process.env.LOG_FORMAT = 'text';
 
-  // Load .env if present (optional; does not override existing env vars).
-  loadDotEnv('.env');
+  // Load .env if present (optional; does not override existing env vars), then
+  // apply CLI overrides directly so a flag beats both .env and the environment.
+  loadDotEnv(opts.envFile || '.env');
+  for (const [key, value] of Object.entries(opts.overrides)) {
+    process.env[key] = value;
+  }
 
   let config;
   try {
     config = loadConfig();
   } catch (err) {
-    console.error('\n' + err.message + '\n');
-    console.error('Fix: copy .env.example to .env, set NIM_API_KEY, then run `npm start` again.');
-    console.error('     `node src/index.js --help` lists every setting.\n');
+    console.error('\n' + stderrStyle.red(err.message) + '\n');
+    console.error(`${stderrStyle.dim('hint:')} copy .env.example to .env, set NIM_API_KEY, then run \`npm start\` again.`);
+    console.error(`${stderrStyle.dim('hint:')} \`npm start -- --help\` lists every setting and override flag.\n`);
     process.exit(1);
   }
 
@@ -147,6 +222,28 @@ async function main() {
   // first request rather than as an opaque gateway error later.
   for (const warning of config.warnings ?? []) {
     logger.warn({ event: 'config_warning', warning });
+  }
+
+  // The proxy injects NIM_API_KEY into every upstream request, so exposing it
+  // on a network interface is a credential-exposure risk. Binding to an
+  // external interface requires an explicit opt-in (ALLOW_NETWORK_BIND=true);
+  // localhost (the default) is always allowed.
+  if (isExternalListenHost(config.listenHost)) {
+    logger.warn({
+      event: 'network_bind_warning',
+      listen: `${config.listenHost}:${config.listenPort}`,
+      warning:
+        'Binding to an external interface makes the API-key-injecting proxy remotely reachable. ' +
+        'Bind to 127.0.0.1 unless you intend to expose it.',
+    });
+    if (process.env.ALLOW_NETWORK_BIND !== 'true') {
+      console.error(
+        `${stderrStyle.red('error:')} refusing to bind to external interface ${config.listenHost}: ` +
+          'the proxy injects NIM_API_KEY into every upstream request and must not be exposed remotely. ' +
+          'Set ALLOW_NETWORK_BIND=true to explicitly opt in to network binding.'
+      );
+      process.exit(1);
+    }
   }
 
   logger.info({
@@ -162,7 +259,32 @@ async function main() {
 
   // Restore safe state if persistence is enabled.
   if (config.persistenceEnabled) {
-    await restoreState(config.persistencePath, metrics, adaptive);
+    await restoreState(config.persistencePath, metrics, adaptive, scheduler);
+  }
+
+  // Periodic live activity heatmap (text mode only; JSON output stays
+  // machine-parseable). Prints once immediately, then every 5 seconds.
+  // Each re-render restores the saved cursor position to overwrite the
+  // previous block in place instead of appending a new block below it.
+  let heatmapInterval;
+  if (logFormat() === 'text') {
+    let heatmapDrawn = false;
+
+    const drawHeatmap = () => {
+      if (heatmapDrawn) {
+        // Restore cursor to the position where the previous heatmap started,
+        // regardless of any log lines written in between.
+        process.stdout.write('\u001b[u');
+      }
+      const rendered = heatmap.render({ label: 'Requests/sec' });
+      // Save cursor at block start, then write the block.
+      process.stdout.write('\u001b[s' + rendered);
+      heatmapDrawn = true;
+    };
+
+    drawHeatmap();
+    heatmapInterval = setInterval(drawHeatmap, 5000);
+    heatmapInterval.unref?.();
   }
 
   const server = proxy.listen(config.listenPort, config.listenHost, () => {
@@ -170,19 +292,19 @@ async function main() {
       event: 'listening',
       address: `${config.listenHost}:${config.listenPort}`,
     });
-    if (logFormat() === 'text') printBanner(config);
+    if (logFormat() === 'text') printBanner(config, { quiet: opts.quiet });
   });
 
   // Startup failures would otherwise crash as an unhandled 'error' event.
   server.on('error', (err) => {
     if (err.code === 'EADDRINUSE') {
-      console.error(`\nPort ${config.listenPort} is already in use on ${config.listenHost}.`);
-      console.error('Stop the other process, or set LISTEN_PORT in .env to a free port.\n');
+      console.error(`\n${stderrStyle.red('error:')} port ${config.listenPort} is already in use on ${config.listenHost}.`);
+      console.error(`${stderrStyle.dim('hint:')} stop the other process, or pass \`--port <n>\` (or set LISTEN_PORT).\n`);
       process.exit(1);
     }
     if (err.code === 'EACCES') {
-      console.error(`\nPermission denied binding ${config.listenHost}:${config.listenPort}.`);
-      console.error('Choose a port above 1024 via LISTEN_PORT in .env.\n');
+      console.error(`\n${stderrStyle.red('error:')} permission denied binding ${config.listenHost}:${config.listenPort}.`);
+      console.error(`${stderrStyle.dim('hint:')} choose a port above 1024 via \`--port <n>\` (or LISTEN_PORT).\n`);
       process.exit(1);
     }
     logger.error({ event: 'listen_failed', error: err });
@@ -200,6 +322,11 @@ async function main() {
     shuttingDown = true;
     logger.info({ event: 'shutting_down', signal });
 
+    if (heatmapInterval) {
+      clearInterval(heatmapInterval);
+      heatmapInterval = null;
+    }
+
     return new Promise((resolve) => {
       server.close(() => {
         logger.info({ event: 'server_closed' });
@@ -211,8 +338,11 @@ async function main() {
       // Persist safe state (not queued/in-flight requests).
       if (config.persistenceEnabled) {
         try {
+          // Dispatch timestamps are restored on startup so the rolling window
+          // retains rate-budget continuity across restarts (stale timestamps
+          // are evicted on first use). Queued/in-flight requests are not saved.
           const state = {
-            timestamps: [], // intentionally empty; conservative on restart
+            timestamps: [...scheduler.timestamps],
             metrics: metrics.snapshot(),
             adaptive: adaptive.snapshot(),
           };
@@ -237,7 +367,13 @@ async function main() {
   });
 }
 
-main().catch((err) => {
-  console.error(`Fatal startup error: ${err.message}`);
-  process.exit(1);
-});
+// Only run the entry point when this module is executed directly (e.g.
+// `node src/index.js`), not when imported by the test suite.
+if (path.resolve(process.argv[1] || '') === path.resolve(fileURLToPath(import.meta.url))) {
+  main().catch((err) => {
+    console.error(`Fatal startup error: ${err.message}`);
+    process.exit(1);
+  });
+}
+
+export { buildComponents, restoreState };

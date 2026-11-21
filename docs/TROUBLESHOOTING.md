@@ -113,6 +113,31 @@ at the configured rate.
 to reduce dispatch pressure. Set `MAX_QUEUED=0` if you would rather reject
 immediately than queue. Clients should handle 503 with `Retry-After`.
 
+### Rate limit resets after a restart
+
+**Cause:** Persistence only stores safe-to-resume information: metrics
+counters, adaptive state, and dispatch timestamps. Queued and in-flight
+requests are never persisted (it is uncertain whether the upstream completed
+them after a crash), and the active cooldown is not restored — each run starts
+with no cooldown.
+
+**Fix:** Resubmit any in-flight or queued requests after a restart. If
+persistence is enabled, the restored adaptive rate is reapplied to the
+scheduler and dispatch timestamps continue the rolling window; stale timestamps
+evict automatically. Disable persistence with `PERSISTENCE_ENABLED=false` or
+`--no-persistence` to always start with a fresh window.
+
+### HTTP 429s are counted even when retries are exhausted
+
+**Cause:** Real HTTP 429 responses are counted independently of the retry
+budget, so a 429 arriving after retries are exhausted (or with
+`MAX_RETRIES=0`) is still recorded in `metrics.status429`.
+
+**Fix:** This is by design. A 429 storm is paced by the rolling-window rate
+limiter — every retry attempt spends a rate-budget token — so retries cannot
+push upstream traffic past the RPM ceiling. Check `GET /_/status` for the
+current effective RPM and cooldown state.
+
 ## Diagnostic commands
 
 - Check proxy status:

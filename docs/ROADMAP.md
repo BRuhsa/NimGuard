@@ -25,13 +25,27 @@
 - Multiple provider endpoints and model fallback
 - Web-based monitoring dashboard
 
+## Implemented since MVP
+
+- Strict configuration validation (rejects trailing junk in integers/floats,
+  invalid `LOG_LEVEL`, non-boolean `PERSISTENCE_ENABLED`, and base URLs with
+  embedded credentials or query strings).
+- Request-body size limit (`MAX_REQUEST_BODY_BYTES`, HTTP 413 on oversized
+  bodies, partial/disconnected reads handled).
+- Monotonic cooldowns: successive 429s extend rather than replace an existing
+  provider cooldown.
+- Persistence restoration: the restored adaptive rate is applied to the
+  scheduler and dispatch timestamps are restored for rolling-window continuity
+  across restarts (persistence is a JSON state file, not SQLite).
+- Secure network exposure: binding to an external interface (`0.0.0.0`, `::`,
+  or a LAN IP) logs a warning and requires `ALLOW_NETWORK_BIND=true`.
+
 ## Next milestones
 
 1. Resolve client-disconnect abort handling (investigate Node.js undici
    signal propagation)
 2. Add Windows-specific installation instructions (`.bat`/`.ps1` helpers)
-3. Add optional persistence with SQLite for rate-accounting durability
-4. Add priority scheduling for fairness across multiple clients
+3. Add priority scheduling for fairness across multiple clients
 
 ## Prioritized future improvements
 

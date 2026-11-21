@@ -152,6 +152,32 @@ describe('scheduler', () => {
     s2.release();
   });
 
+  test('pause extends an existing cooldown instead of replacing it', () => {
+    const clock = fakeClock();
+    const sched = new Scheduler({ targetRpm: 1000, maxInFlight: 10, maxQueued: 10, clock });
+
+    sched.pause(5000); // cooldownUntil = 5000
+    assert.strictEqual(sched.cooldownRemaining(), 5000);
+    assert.strictEqual(sched.stats.cooldowns, 1);
+
+    clock.advance(2000); // t = 2000, 3000 ms remain
+    // A longer pause must extend, not replace: max(5000, 2000 + 10000) = 12000.
+    sched.pause(10000);
+    assert.strictEqual(sched.cooldownRemaining(), 10000);
+    assert.strictEqual(sched.cooldownUntil, 12000);
+    assert.strictEqual(sched.stats.cooldowns, 2);
+
+    // A shorter subsequent pause must not shorten the cooldown.
+    clock.advance(1000); // t = 3000
+    sched.pause(1000); // now + 1000 = 4000 < 12000, ignored
+    assert.strictEqual(sched.cooldownRemaining(), 9000);
+    assert.strictEqual(sched.stats.cooldowns, 3);
+
+    clock.advance(9000); // t = 12000, cooldown elapsed
+    assert.strictEqual(sched.cooldownRemaining(), 0);
+    assert.strictEqual(sched.inCooldown, false);
+  });
+
   test('acquire returns release slot and tracks stats', async () => {
     const clock = fakeClock();
     const sched = new Scheduler({ targetRpm: 1000, maxInFlight: 10, maxQueued: 10, clock });

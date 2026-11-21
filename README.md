@@ -32,9 +32,16 @@ control behavior. Ready for local development use on Windows.
   (attempts, completions, failures, abandoned, 429s, retries, queue rejections), latency, and
   cooldown status. Readable logs on a terminal, structured JSON logs when piped (`--text`/`--json`
   to force); logs never record API keys or prompt contents.
+- **Live activity heatmap** — in text mode the proxy prints an ANSI-colored requests-per-second
+  heatmap to the log stream every 5 seconds (last 60 seconds, colored by intensity from dim gray
+  to bright green). Each render overwrites the previous block in place so the terminal stream
+  stays compact instead of scrolling. Disabled when output is piped/JSON so logs stay machine-parseable.
 - **Graceful shutdown** — In-flight requests complete; optional state persistence survives restart.
-- **Security** — Binds to localhost by default; API key from environment variable; secrets never
-  logged.
+- **Security** — Binds to localhost (`127.0.0.1`) by default; API key from
+  environment variable; secrets never logged. Binding to an external interface
+  (e.g. `0.0.0.0`) logs a warning and requires `ALLOW_NETWORK_BIND=true`:
+  the proxy injects `NIM_API_KEY` into every upstream request, so exposing it
+  remotely is a credential-exposure risk.
 
 ## Technology stack
 
@@ -80,9 +87,37 @@ npm start -- [options]
 | `-V`, `--version` | Print the version, then exit |
 | `--json` | One JSON object per line (files, CI, log shippers) |
 | `--text` | Human-readable log lines |
+| `-q`, `--quiet` | Suppress the startup banner |
+| `--env-file <path>` | Load configuration from a file other than `.env` |
 
-`--help` and `--version` work without a valid `.env`. Unknown options exit
-with status 1 instead of being silently ignored.
+Any setting can be overridden for one run without editing `.env`. These flags
+win over both `.env` and the environment; everything else falls back to its
+default:
+
+| Flag | Setting |
+|---|---|
+| `-p`, `--port <n>` | `LISTEN_PORT` |
+| `--host <addr>` | `LISTEN_HOST` |
+| `--base-url <url>` | `NIM_BASE_URL` |
+| `--target-rpm <n>` | `TARGET_RPM` |
+| `--rpm-ceiling <n>` | `ASSUMED_RPM_CEILING` |
+| `--safety-margin <f>` | `SAFETY_MARGIN` |
+| `--max-in-flight <n>` | `MAX_IN_FLIGHT` |
+| `--max-queued <n>` | `MAX_QUEUED` |
+| `--max-retries <n>` | `MAX_RETRIES` |
+| `--request-timeout <ms>` | `REQUEST_TIMEOUT_MS` |
+| `--log-level <lvl>` | `LOG_LEVEL` |
+| `--persistence <path>` / `--no-persistence` | `PERSISTENCE_ENABLED`, `PERSISTENCE_PATH` |
+
+Flags accept both `--flag value` and `--flag=value` forms. `--help` and
+`--version` work without a valid `.env`. A mistyped flag is reported with a
+"did you mean" suggestion, and unknown options exit with status 1 instead of
+being silently ignored.
+
+```cmd
+npm start -- --port 9000 --log-level debug
+npm start -- --target-rpm 15 --json
+```
 
 **Log format.** On an interactive terminal the proxy prints readable lines and
 a startup banner. When output is piped or redirected it switches to JSON
@@ -93,19 +128,19 @@ automatically, so log files stay machine-parseable. Force either form with
 21:17:27 INFO  [app] starting version=0.1.0 listen=127.0.0.1:8765 upstream=https://integrate.api.nvidia.com/v1 targetRpm=30 assumedCeiling=40
 21:17:27 INFO  [app] listening address=127.0.0.1:8765
 
-nimvidia-limiter v0.1.0 — rate-limit proxy for NVIDIA NIM
+nimvidia-limiter v0.1.0  rate-limit proxy for NVIDIA NIM
 
-  Endpoint      http://127.0.0.1:8765/v1
-  Status        http://127.0.0.1:8765/_/status
-  Upstream      https://integrate.api.nvidia.com/v1
-  Rate budget   30 RPM target / 40 ceiling · 2 in flight · queue 20
-  API key       configured (injected upstream; never logged)
-  Logging       text at info — pass --json for one JSON object per line
-  Persistence   disabled
+  Endpoint        http://127.0.0.1:8765/v1
+  Status          http://127.0.0.1:8765/_/status
+  Upstream        https://integrate.api.nvidia.com/v1
+  Rate budget     30 RPM target / 30 effective ceiling
+  Safety margin   40 assumed − 25% margin
+  Concurrency     2 in flight · queue 20
+  API key         configured (injected upstream; never logged)
+  Logging         text at info
+  Persistence     disabled
 
-  Point your client at the Endpoint above:
-  base URL http://127.0.0.1:8765/v1, API key any non-empty placeholder.
-
+  Point your client at http://127.0.0.1:8765/v1 with any non-empty API key placeholder.
   Press Ctrl+C to stop.
 ```
 
@@ -134,6 +169,8 @@ Key settings:
 | `REQUEST_TIMEOUT_MS` | `60000` | Upstream request timeout |
 | `LOG_LEVEL` | `info` | Logging verbosity (`debug`/`info`/`warn`/`error`) |
 | `LOG_FORMAT` | (auto) | `text` on a terminal, `json` when piped; `--text`/`--json` override |
+| `MAX_REQUEST_BODY_BYTES` | `1048576` | Maximum client request body bytes buffered for retries; oversized bodies receive HTTP 413 |
+| `ALLOW_NETWORK_BIND` | (unset) | Set to `true` to explicitly opt in to binding on an external interface (`0.0.0.0`, `::`, or a LAN IP); localhost is always allowed |
 
 Configuration is validated at startup; invalid settings produce actionable
 errors, and suspicious-but-legal key shapes (anything not `nvapi-`-prefixed,
@@ -154,7 +191,8 @@ or JWT-shaped) log a startup warning.
 - `npm test` — runs the complete mock-based test suite (scheduler, retry, adaptive, proxy)
 - `npm run lint` — runs `node --check` on all `.js` files for syntax validation
 
-There is no separate build step (plain Node.js source). Type checking is via `node --check`.
+There is no separate build step (plain Node.js source). `node --check` performs
+syntax validation, not type checking.
 
 ## Usage examples
 
@@ -181,7 +219,8 @@ OpenCode custom provider (`opencode.json`):
         "apiKey": "local-proxy"
       },
       "models": {
-        "deepseek-ai/deepseek-v4.1-flash": { "name": "DeepSeek V4.1 Flash" }
+        "deepseek-ai/deepseek-v4.1-flash": { "name": "DeepSeek V4.1 Flash" },
+        "moonshotai/kimi-k3.1-pro": { "name": "Kimi K3.1 Pro" }
       }
     }
   }
@@ -200,6 +239,25 @@ pass through, as well as `chat/completions`.
 Error replies are always OpenAI-shaped JSON (`{"error": {"message": ...}}`):
 upstream plain-text or `problem+json` errors are normalized, and unknown local
 paths — such as the bare `/v1` — are answered without touching upstream.
+
+## State persistence
+
+Persistence is optional (`PERSISTENCE_ENABLED=true`) and writes a JSON state
+file (default `./nimvidia-limiter-state.json`) atomically on graceful
+shutdown (SIGINT/SIGTERM). Only safe-to-resume information is persisted:
+
+- Metrics counters and recent latency samples.
+- Adaptive controller state (effective RPM, min/max, consecutive
+  successes/throttles), which is reapplied to the scheduler on restore.
+- Dispatch timestamps for the rolling-window rate limiter, so rate-budget
+  continuity survives a restart (stale timestamps are evicted on first use).
+
+What is deliberately **not** persisted: queued and in-flight requests (it is
+uncertain whether the upstream completed them after a crash), and the active
+cooldown (each run starts with no cooldown). Corrupt or version-mismatched
+state files are logged as warnings and ignored. See
+[docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) for the full guarantees and the
+`GET /_/status` response schema.
 
 ## Known limitations
 

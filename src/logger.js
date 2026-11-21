@@ -10,6 +10,8 @@
  * logged by default.
  */
 
+import { colorEnabled, createStyler } from './terminal.js';
+
 const LEVELS = { debug: 0, info: 1, warn: 2, error: 3 };
 
 /**
@@ -24,8 +26,8 @@ function minLevel() {
 
 const isDev = process.env.NODE_ENV !== 'production';
 
-const LEVEL_COLOR = { debug: '\u001b[90m', info: '\u001b[36m', warn: '\u001b[33m', error: '\u001b[31m' };
-const RESET = '\u001b[0m';
+/** Level name -> terminal style name (see terminal.js STYLE_CODES). */
+const LEVEL_STYLE = { debug: 'gray', info: 'cyan', warn: 'yellow', error: 'red' };
 
 /**
  * Resolve the active output format.
@@ -84,14 +86,16 @@ function stringify(value) {
  * @returns {string}
  */
 function renderText(level, fields = {}, { color = false } = {}) {
+  const styler = createStyler({ color });
   // Local wall-clock time, formatted directly so output does not depend on
-  // ICU/locale behaviour.
+  // ICU/locale behaviour. Styling is the identity when color is off, so the
+  // plain line format is stable for tests, pipes, and log files.
   const now = new Date();
-  const time = `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+  const time = styler.dim(`${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`);
   const label = level.toUpperCase().padEnd(5);
-  const tag = color ? `${LEVEL_COLOR[level] || ''}${label}${RESET}` : label;
+  const tag = styler[LEVEL_STYLE[level] || 'bold'](label);
   const scope = fields.component ? ` [${fields.component}]` : '';
-  const event = fields.event ? ` ${fields.event}` : '';
+  const event = fields.event ? ` ${styler.bold(fields.event)}` : '';
 
   const parts = [];
   for (const [key, value] of Object.entries(fields)) {
@@ -122,7 +126,7 @@ function log(level, fields = {}) {
   if (LEVELS[level] < minLevel()) return;
 
   if (logFormat() === 'text') {
-    process.stdout.write(renderText(level, fields, { color: Boolean(process.stdout.isTTY) }) + '\n');
+    process.stdout.write(renderText(level, fields, { color: colorEnabled(process.stdout) }) + '\n');
     return;
   }
 

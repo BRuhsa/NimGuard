@@ -298,12 +298,15 @@ export class Scheduler {
 
   /**
    * Pause dispatching for a cooldown period (e.g. after HTTP 429).
+   *
+   * Successive pauses extend rather than replace an existing cooldown, so a
+   * new 429 can never accidentally shorten a provider-imposed cooldown.
    * @param {number} ms
    */
   pause(ms) {
     const msNum = Math.max(0, Math.floor(ms));
     if (msNum > 0) {
-      this.cooldownUntil = this._now() + msNum;
+      this.cooldownUntil = Math.max(this.cooldownUntil, this._now() + msNum);
       this.stats.cooldowns++;
     }
   }

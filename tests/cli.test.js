@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
-import { parseArgs, usage, readVersion } from '../src/cli.js';
+import { parseArgs, usage, readVersion, nearestFlag } from '../src/cli.js';
 import { renderText, logFormat } from '../src/logger.js';
 
 test('parseArgs defaults to running the server', () => {
@@ -15,7 +15,11 @@ test('parseArgs defaults to running the server', () => {
     version: false,
     json: false,
     text: false,
+    quiet: false,
+    envFile: null,
+    overrides: {},
     unknown: [],
+    errors: [],
   });
 });
 
@@ -34,6 +38,59 @@ test('parseArgs accepts log format flags', () => {
   assert.strictEqual(both.text, true);
 });
 
+test('parseArgs maps override flags to env values', () => {
+  const opts = parseArgs(['--port', '9000', '--target-rpm=15', '--log-level', 'DEBUG']);
+  assert.deepStrictEqual(opts.overrides, {
+    LISTEN_PORT: '9000',
+    TARGET_RPM: '15',
+    LOG_LEVEL: 'debug',
+  });
+  assert.deepStrictEqual(opts.errors, []);
+});
+
+test('parseArgs accepts short aliases and address flags', () => {
+  const opts = parseArgs(['-p', '9001', '--host', '0.0.0.0', '--base-url', 'http://localhost:1234/v1']);
+  assert.strictEqual(opts.overrides.LISTEN_PORT, '9001');
+  assert.strictEqual(opts.overrides.LISTEN_HOST, '0.0.0.0');
+  assert.strictEqual(opts.overrides.NIM_BASE_URL, 'http://localhost:1234/v1');
+  assert.deepStrictEqual(opts.errors, []);
+});
+
+test('parseArgs handles persistence and env-file', () => {
+  const enabled = parseArgs(['--persistence', './state.json']);
+  assert.deepStrictEqual(enabled.overrides, {
+    PERSISTENCE_ENABLED: 'true',
+    PERSISTENCE_PATH: './state.json',
+  });
+
+  const disabled = parseArgs(['--no-persistence']);
+  assert.deepStrictEqual(disabled.overrides, { PERSISTENCE_ENABLED: 'false' });
+
+  const envFile = parseArgs(['--env-file', '.env.test']);
+  assert.strictEqual(envFile.envFile, '.env.test');
+});
+
+test('parseArgs sets quiet for --quiet and --no-banner', () => {
+  assert.strictEqual(parseArgs(['-q']).quiet, true);
+  assert.strictEqual(parseArgs(['--quiet']).quiet, true);
+  assert.strictEqual(parseArgs(['--no-banner']).quiet, true);
+});
+
+test('parseArgs reports invalid override values as errors', () => {
+  const opts = parseArgs(['--port', 'abc', '--log-level', 'loud', '--safety-margin', 'x']);
+  assert.strictEqual(opts.errors.length, 3);
+  assert.match(opts.errors[0], /--port expects an integer/);
+  assert.match(opts.errors[1], /--log-level expects one of/);
+  assert.match(opts.errors[2], /--safety-margin expects a number/);
+  assert.deepStrictEqual(opts.overrides, {});
+});
+
+test('parseArgs reports a missing flag value', () => {
+  const opts = parseArgs(['--port']);
+  assert.deepStrictEqual(opts.errors, ['--port expects a value']);
+  assert.deepStrictEqual(opts.overrides, {});
+});
+
 test('parseArgs collects unknown options instead of ignoring them', () => {
   const opts = parseArgs(['--nope', '-x']);
   assert.deepStrictEqual(opts.unknown, ['--nope', '-x']);
@@ -41,20 +98,50 @@ test('parseArgs collects unknown options instead of ignoring them', () => {
   assert.strictEqual(opts.json, false);
 });
 
-test('usage documents the flags and key settings', () => {
-  const text = usage();
+test('parseArgs preserves the =value form when reporting unknown options', () => {
+  assert.deepStrictEqual(parseArgs(['--nope=1']).unknown, ['--nope=1']);
+});
+
+test('parseArgs treats arguments after -- as positional', () => {
+  const opts = parseArgs(['--json', '--', 'extra']);
+  assert.strictEqual(opts.json, true);
+  assert.deepStrictEqual(opts.unknown, ['extra']);
+});
+
+test('nearestFlag suggests a close spelling, or nothing when far off', () => {
+  assert.strictEqual(nearestFlag('--por'), '--port');
+  assert.strictEqual(nearestFlag('--targt-rpm'), '--target-rpm');
+  assert.strictEqual(nearestFlag('--zzzzzzzz'), null);
+});
+
+test('usage documents flags, overrides, and environment', () => {
+  const text = usage({ color: false });
   for (const expected of [
     'Usage:',
+    'Flags:',
+    'Configuration overrides',
+    'Environment',
+    'Examples:',
     '--help',
     '--version',
     '--json',
     '--text',
+    '--port',
+    '--target-rpm',
+    '--log-level',
+    '--env-file',
+    '--quiet',
     'NIM_API_KEY',
     'LOG_FORMAT',
     'TARGET_RPM',
   ]) {
     assert.ok(text.includes(expected), `usage should mention ${expected}`);
   }
+});
+
+test('usage is colorized only when asked', () => {
+  assert.ok(!usage({ color: false }).includes('\u001b['), 'plain help must have no ANSI codes');
+  assert.ok(usage({ color: true }).includes('\u001b['), 'colored help should have ANSI codes');
 });
 
 test('readVersion matches package.json', () => {

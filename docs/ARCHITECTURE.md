@@ -17,15 +17,17 @@ default) without exhausting it or triggering unnecessary HTTP 429 throttling.
 - **Native `fetch`** (undici, Node 18+) — upstream requests with streaming
   response support.
 - **Native `node:test` + `node:assert`** — test framework and assertions.
-- **No external runtime dependencies** for the initial release. SQLite is used
-  only when persistence is explicitly enabled (via the `better-sqlite3`-free
-  built-in approach is not available in Node stdlib, so persistence is optional
-  and implemented as a JSON state file when enabled).
+- **No external runtime dependencies** for the initial release. Optional state
+  persistence is implemented as a JSON state file (see `persistence.js`); no
+  database or external dependency is required.
 
 ## Module boundaries
 
 ```
-cli.js          Argument parsing and usage text (--help, --version, log format).
+cli.js          Argument parsing, configuration override flags, and usage
+                text (--help, --version, --json/--text, overrides).
+terminal.js     Terminal rendering policy: color detection (NO_COLOR /
+                FORCE_COLOR / TTY), ANSI styling, alignment, width.
 config.js       Load + validate configuration from env / .env / config file.
 logger.js       Structured logging to stdout: readable text on a terminal,
                 JSON when piped; never logs secrets/prompts.
@@ -108,6 +110,30 @@ Rolling fixed window over the last 60 seconds:
 - Never guarantees avoidance of provider throttling; it is a best-effort
   conservative policy.
 
+## State persistence
+
+Persistence is optional (`PERSISTENCE_ENABLED=true`) and writes a JSON state
+file (default `./nimvidia-limiter-state.json`) atomically on graceful
+shutdown (SIGINT/SIGTERM). Only safe-to-resume information is persisted:
+
+- **Metrics counters** (attempts, completions, failures, 429s, retries, queue
+  rejections, abandoned) and recent latency samples.
+- **Adaptive controller state** (effective RPM, min/max, consecutive
+  successes/throttles).
+- **Dispatch timestamps** for the rolling-window rate limiter, so rate-budget
+  continuity survives a restart. Stale timestamps are evicted on first use,
+  so a long outage degrades gracefully to a fresh window.
+
+What is deliberately **not** persisted: queued and in-flight requests. After a
+crash it is uncertain whether the upstream completed them, so they must not be
+blindly replayed; callers resubmit them. The adaptive cooldown is also not
+persisted — the scheduler starts each run with no active cooldown.
+
+On startup (persistence enabled), the persisted adaptive rate is applied to
+the scheduler via `adaptive.applyTo(scheduler)`, and dispatch timestamps are
+restored. Corrupt or version-mismatched state files are logged as warnings and
+ignored; the proxy starts with fresh state.
+
 ## Observability
 
 - Structured JSON logs (`level`, `msg`, and selected safe fields only), or
@@ -118,13 +144,83 @@ Rolling fixed window over the last 60 seconds:
   retries, queue rejections), latency, and cooldown status. Every attempted
   request is accounted for exactly once: attempts = completions + failures +
   abandoned.
+
+- **Live activity heatmap** — in text mode the proxy prints an ANSI-colored
+  requests-per-second heatmap to the log stream every 5 seconds, covering the
+  last 60 seconds. Each block is one second; color intensity reflects request
+  volume (dim gray → dark green → green → light green → brighter green →
+  brightest green). Each render overwrites the previous block in place using
+  ANSI cursor save/restore, so the terminal stream stays compact instead of
+  scrolling. The heatmap is suppressed when output is piped or in JSON
+  mode so logs stay machine-parseable.
+
+  Status response schema:
+
+  ```json
+  {
+    "ok": true,
+    "config": {
+      "assumedRpmCeiling": 40,
+      "safetyMargin": 0.25,
+      "effectiveRpmCeiling": 30,
+      "targetRpm": 30,
+      "maxInFlight": 2,
+      "maxQueued": 20,
+      "maxRetries": 3,
+      "listenHost": "127.0.0.1",
+      "listenPort": 8765
+    },
+    "scheduler": {
+      "targetRpm": 30,
+      "targetIntervalMs": 2000,
+      "maxInFlight": 2,
+      "maxQueued": 20,
+      "inFlight": 0,
+      "queueDepth": 0,
+      "availableRateSlots": 30,
+      "cooldownRemainingMs": 0,
+      "inCooldown": false,
+      "windowMs": 60000,
+      "stats": {
+        "dispatched": 0, "dequeued": 0, "rejected": 0,
+        "completed": 0, "failed": 0, "cooldowns": 0, "cancelled": 0
+      }
+    },
+    "adaptive": {
+      "effectiveRpm": 30,
+      "maxRpm": 40,
+      "minRpm": 1,
+      "consecutiveSuccesses": 0,
+      "consecutiveThrottles": 0,
+      "lastChangeReason": "initialized"
+    },
+    "metrics": {
+      "attempts": 0,
+      "completions": 0,
+      "failures": 0,
+      "status429": 0,
+      "retries": 0,
+      "queueRejections": 0,
+      "abandoned": 0,
+      "averageLatencyMs": 0,
+      "recentLatencyMs": [],
+      "uptimeMs": 0
+    }
+  }
+  ```
+
 - No authorization headers, API keys, or prompt contents are logged by default.
 
 ## Security
 
 - API key read from `NIM_API_KEY` environment variable (`.env` supported).
-- Binds to `127.0.0.1` by default; explicit opt-in required to listen on a
-  network interface.
+- Binds to `127.0.0.1` by default. Binding to any external interface
+  (e.g. `0.0.0.0`, `::`, or a LAN IP) logs a startup warning and requires an
+  explicit `ALLOW_NETWORK_BIND=true` opt-in: the proxy injects
+  `NIM_API_KEY` into every upstream request, so exposing it remotely is a
+  credential-exposure risk.
 - `.env` and secrets are gitignored; `.env.example` contains placeholders only.
-- Upstream base URL is validated at startup; the proxy only forwards to the
-  configured NVIDIA endpoint (not an open proxy).
+- Upstream base URL is validated at startup (no embedded credentials or query
+  strings); the proxy only forwards to the configured NVIDIA endpoint (not an
+  open proxy).
+- Authorization headers, API keys, and prompt contents are never logged.

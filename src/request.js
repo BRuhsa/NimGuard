@@ -14,8 +14,31 @@
  * Callers declare an outcome; they never release or record by hand.
  */
 import { sendJson, pipeToClient, errorEnvelope, readBodyText } from './response.js';
+import { heatmap } from './heatmap.js';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Default cap on the client request body the proxy buffers so it can be
+// re-sent on retries. Override with the MAX_REQUEST_BODY_BYTES environment
+// variable. A missing or non-positive value falls back to the default.
+const DEFAULT_MAX_REQUEST_BODY_BYTES = 1024 * 1024; // 1 MiB
+
+function maxRequestBodyBytes() {
+  const n = Number.parseInt(process.env.MAX_REQUEST_BODY_BYTES ?? '', 10);
+  return Number.isFinite(n) && n > 0 ? n : DEFAULT_MAX_REQUEST_BODY_BYTES;
+}
+
+/**
+ * Error raised when the client request body exceeds the configured limit.
+ * Carries an HTTP status code so the pipeline can map it to a 413 response.
+ */
+class RequestBodyTooLargeError extends Error {
+  constructor() {
+    super('Request body too large');
+    this.name = 'RequestBodyTooLargeError';
+    this.statusCode = 413;
+  }
+}
 
 /**
  * Exactly-once bookkeeping for one proxied request.
@@ -155,6 +178,8 @@ export async function handleApiRequest(ctx) {
 async function pipeline(run) {
   const { req, res, path, metrics, log } = run;
 
+  heatmap.record();
+
   // --- 1. Schedule: rate limiter + concurrency gate + bounded FIFO queue ---
   try {
     await run.acquire();
@@ -191,6 +216,19 @@ async function pipeline(run) {
   try {
     requestBody = await readRequestBody(req);
   } catch (err) {
+    if (err instanceof RequestBodyTooLargeError || err.statusCode === 413) {
+      log.warn({
+        event: 'request_body_too_large',
+        path,
+        limit: maxRequestBodyBytes(),
+      });
+      if (!res.headersSent && !res.writableEnded) {
+        sendJson(res, 413, {
+          ...errorEnvelope('Request body too large.', { type: 'server_error', code: 'request_body_too_large' }),
+        });
+      }
+      return;
+    }
     log.warn({ event: 'client_body_error', path, error: err.message });
     run.settle('abandoned');
     return;
@@ -544,10 +582,27 @@ async function waitForRateSlot(scheduler) {
 function readRequestBody(req) {
   return new Promise((resolve, reject) => {
     const chunks = [];
-    req.on('data', (chunk) => chunks.push(chunk));
+    let received = 0;
+    let limited = false;
+    const limit = maxRequestBodyBytes();
+    const onData = (chunk) => {
+      if (limited) return; // already rejected: ignore the rest of the stream
+      received += chunk.length;
+      if (received > limit) {
+        limited = true;
+        // Reject immediately so the pipeline answers 413. Further chunks are
+        // ignored via the `limited` flag; we deliberately do not destroy the
+        // request so the 413 response can still be written to the client.
+        reject(new RequestBodyTooLargeError());
+        return;
+      }
+      chunks.push(chunk);
+    };
+    req.on('data', onData);
+    // Resolve on end or close: a complete body, or whatever was received
+    // before the client disconnected mid-read (a partial body). The caller
+    // checks req.readableAborted / res.destroyed to detect a departed client.
     req.on('end', () => resolve(Buffer.concat(chunks)));
-    // Resolve on close too: if the client disconnects mid-body, waiting
-    // for 'end' would hang the handler and leak the concurrency slot.
     req.on('close', () => resolve(Buffer.concat(chunks)));
     req.on('error', reject);
   });

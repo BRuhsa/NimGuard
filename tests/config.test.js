@@ -152,4 +152,93 @@ describe('config', () => {
     assert.ok(!error, error && error.message);
     assert.match(config.warnings.join(' '), /JWT/);
   });
+
+  test('rejects integer values with trailing junk', () => {
+    const { error } = withEnv({ ...BASE, TARGET_RPM: '30abc' });
+    assert.ok(error, 'trailing junk in an integer must be rejected');
+    assert.match(error.message, /TARGET_RPM/);
+    assert.match(error.message, /positive integer/);
+  });
+
+  test('rejects fraction values with trailing junk', () => {
+    const { error } = withEnv({ ...BASE, SAFETY_MARGIN: '0.5abc' });
+    assert.ok(error, 'trailing junk in a fraction must be rejected');
+    assert.match(error.message, /SAFETY_MARGIN/);
+  });
+
+  test('accepts integer boundary values', () => {
+    for (const value of ['1', '65535']) {
+      const { config, error } = withEnv({ ...BASE, LISTEN_PORT: value });
+      assert.ok(!error, error && error.message);
+      assert.strictEqual(config.listenPort, Number(value));
+    }
+    // MAX_QUEUED and MAX_RETRIES allow zero.
+    for (const [env, field] of [['MAX_QUEUED', 'maxQueued'], ['MAX_RETRIES', 'maxRetries']]) {
+      const { config, error } = withEnv({ ...BASE, [env]: '0' });
+      assert.ok(!error, error && error.message);
+      assert.strictEqual(config[field], 0);
+    }
+  });
+
+  test('accepts fraction boundary values', () => {
+    const cases = [
+      { SAFETY_MARGIN: '0', TARGET_RPM: '30' }, // ceiling 40
+      { SAFETY_MARGIN: '0.25', TARGET_RPM: '30' }, // ceiling 30
+      { SAFETY_MARGIN: '1', TARGET_RPM: '1' }, // ceiling 1
+    ];
+    for (const vars of cases) {
+      const { config, error } = withEnv({ ...BASE, ...vars });
+      assert.ok(!error, error && error.message);
+      assert.strictEqual(config.safetyMargin, Number(vars.SAFETY_MARGIN));
+    }
+  });
+
+  test('rejects invalid LOG_LEVEL', () => {
+    const { error } = withEnv({ ...BASE, LOG_LEVEL: 'verbose' });
+    assert.ok(error, 'an invalid log level must be rejected');
+    assert.match(error.message, /LOG_LEVEL/);
+    assert.match(error.message, /debug|info|warn|error/);
+  });
+
+  test('accepts all valid LOG_LEVEL values', () => {
+    for (const level of ['debug', 'info', 'warn', 'error', 'DEBUG', 'Info']) {
+      const { config, error } = withEnv({ ...BASE, LOG_LEVEL: level });
+      assert.ok(!error, error && error.message);
+      assert.strictEqual(config.logLevel, level.toLowerCase());
+    }
+  });
+
+  test('rejects PERSISTENCE_ENABLED outside true/false', () => {
+    for (const bad of ['1', '0', 'yes', 'no', 'on', 'off', 'enabled', '']) {
+      const { error } = withEnv({ ...BASE, PERSISTENCE_ENABLED: bad });
+      assert.ok(error, `${JSON.stringify(bad)} must be rejected`);
+      assert.match(error.message, /PERSISTENCE_ENABLED/);
+      assert.match(error.message, /true|false/);
+    }
+    for (const good of ['true', 'false', 'TRUE', 'False', 'tRue']) {
+      const { config, error } = withEnv({ ...BASE, PERSISTENCE_ENABLED: good });
+      assert.ok(!error, error && error.message);
+      assert.strictEqual(config.persistenceEnabled, good.toLowerCase() === 'true');
+    }
+  });
+
+  test('defaults PERSISTENCE_ENABLED to false when unset', () => {
+    const { config, error } = withEnv({ ...BASE });
+    assert.ok(!error, error && error.message);
+    assert.strictEqual(config.persistenceEnabled, false);
+  });
+
+  test('rejects NIM_BASE_URL with embedded credentials', () => {
+    const { error } = withEnv({ ...BASE, NIM_BASE_URL: 'https://user:pass@integrate.api.nvidia.com/v1' });
+    assert.ok(error, 'embedded credentials in the base URL must be rejected');
+    assert.match(error.message, /NIM_BASE_URL/);
+    assert.match(error.message, /credential/);
+  });
+
+  test('rejects NIM_BASE_URL with a query string', () => {
+    const { error } = withEnv({ ...BASE, NIM_BASE_URL: 'https://integrate.api.nvidia.com/v1?foo=bar' });
+    assert.ok(error, 'a query string in the base URL must be rejected');
+    assert.match(error.message, /NIM_BASE_URL/);
+    assert.match(error.message, /query/);
+  });
 });

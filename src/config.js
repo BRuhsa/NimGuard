@@ -56,14 +56,18 @@ function loadDotEnv(path) {
 }
 
 /**
- * Parse a positive integer.
+ * Parse a positive integer strictly. Trailing junk (e.g. "30abc") is
+ * rejected rather than silently truncated by parseInt.
  * @param {string} name
  * @param {string} value
  * @param {object} opts
  */
 function posInt(name, value, { min = 1, max } = {}) {
+  if (!/^\d+$/.test(String(value))) {
+    throw new Error(`Invalid config ${name}: "${value}" must be a positive integer`);
+  }
   const n = Number.parseInt(value, 10);
-  if (!Number.isFinite(n) || n < min) {
+  if (n < min) {
     throw new Error(`Invalid config ${name}: "${value}" must be an integer >= ${min}`);
   }
   if (max !== undefined && n > max) {
@@ -73,17 +77,24 @@ function posInt(name, value, { min = 1, max } = {}) {
 }
 
 /**
- * Parse a finite float in [0, 1].
+ * Parse a finite float in [0, 1] strictly. Trailing junk (e.g. "0.5abc")
+ * is rejected rather than silently truncated by parseFloat.
  * @param {string} name
  * @param {string} value
  */
 function fraction(name, value) {
-  const n = Number.parseFloat(value);
+  const trimmed = String(value).trim();
+  if (trimmed === '') {
+    throw new Error(`Invalid config ${name}: "${value}" must be a number between 0 and 1`);
+  }
+  const n = Number(value);
   if (!Number.isFinite(n) || n < 0 || n > 1) {
     throw new Error(`Invalid config ${name}: "${value}" must be a number between 0 and 1`);
   }
   return n;
 }
+
+const LOG_LEVELS = ['debug', 'info', 'warn', 'error'];
 
 /**
  * Validate and return the resolved configuration.
@@ -145,6 +156,14 @@ export function loadConfig() {
     if (baseUrl.protocol !== 'https:' && baseUrl.protocol !== 'http:') {
       errors.push(`NIM_BASE_URL must use http or https, got "${baseUrlRaw}"`);
     }
+    // Embedded credentials or query data in the base URL would leak into the
+    // upstream request or break path construction.
+    if (baseUrl.username || baseUrl.password) {
+      errors.push('NIM_BASE_URL must not contain embedded credentials (user:pass@host)');
+    }
+    if (baseUrl.search) {
+      errors.push('NIM_BASE_URL must not contain a query string');
+    }
     // No trailing path assumptions; the caller appends endpoint paths.
   } catch (err) {
     errors.push(`NIM_BASE_URL is not a valid URL: "${baseUrlRaw}"`);
@@ -166,7 +185,29 @@ export function loadConfig() {
   const maxBackoffMs = posInt('MAX_BACKOFF_MS', process.env.MAX_BACKOFF_MS || DEFAULTS.MAX_BACKOFF_MS, { min: 1 });
   const requestTimeoutMs = posInt('REQUEST_TIMEOUT_MS', process.env.REQUEST_TIMEOUT_MS || DEFAULTS.REQUEST_TIMEOUT_MS, { min: 100 });
 
-  const persistenceEnabled = process.env.PERSISTENCE_ENABLED === 'true';
+  const logLevelRaw = process.env.LOG_LEVEL || DEFAULTS.LOG_LEVEL;
+  const logLevel = String(logLevelRaw).toLowerCase();
+  if (!LOG_LEVELS.includes(logLevel)) {
+    errors.push(
+      `Invalid config LOG_LEVEL: "${logLevelRaw}" must be one of ${LOG_LEVELS.join(', ')}`
+    );
+  }
+
+  // Booleans accept only "true"/"false": anything else (1, yes, on, empty)
+  // is rejected instead of being silently coerced.
+  const persistenceRaw =
+    process.env.PERSISTENCE_ENABLED === undefined ? DEFAULTS.PERSISTENCE_ENABLED : process.env.PERSISTENCE_ENABLED;
+  const persistenceLower = String(persistenceRaw).toLowerCase();
+  let persistenceEnabled;
+  if (persistenceLower === 'true') {
+    persistenceEnabled = true;
+  } else if (persistenceLower === 'false') {
+    persistenceEnabled = false;
+  } else {
+    errors.push(
+      `Invalid config PERSISTENCE_ENABLED: "${persistenceRaw}" must be "true" or "false"`
+    );
+  }
   const persistencePath = process.env.PERSISTENCE_PATH || DEFAULTS.PERSISTENCE_PATH;
 
   // Safety margin: headroom kept between the effective dispatch ceiling and
@@ -204,7 +245,7 @@ export function loadConfig() {
     baseBackoffMs,
     maxBackoffMs,
     requestTimeoutMs,
-    logLevel: process.env.LOG_LEVEL || DEFAULTS.LOG_LEVEL,
+    logLevel,
     persistenceEnabled,
     persistencePath,
   };

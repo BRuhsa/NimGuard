@@ -66,8 +66,24 @@ project adheres to Semantic Versioning where applicable.
   intact), retry-budget accounting test, and a >40 RPM burst test asserting
   no rolling window ever exceeds its dispatch budget (suite total: 78, all
   passing)
+- Command-line configuration overrides: `-p`/`--port`, `--host`, `--base-url`,
+  `--target-rpm`, `--rpm-ceiling`, `--safety-margin`, `--max-in-flight`,
+  `--max-queued`, `--max-retries`, `--request-timeout`, `--log-level`,
+  `--persistence <path>`/`--no-persistence`, `--env-file <path>`, and
+  `-q`/`--quiet`. Flags accept `--flag value` and `--flag=value`, win over
+  `.env` and the environment, and are validated with a message naming the flag
+- `src/terminal.js` — shared terminal rendering policy: color detection
+  (`NO_COLOR`/`FORCE_COLOR`/TTY), ANSI styling, alignment, and width
+- `tests/terminal.test.js` — color-policy and styling tests
 
 ### Changed
+
+- CLI presentation: `--help` is regrouped into Flags / Configuration overrides
+  / Environment / Examples with aligned columns; the startup banner is aligned
+  and colorized; log lines colorize on a terminal via `src/terminal.js` (plain
+  output stays byte-identical); unknown flags get a "did you mean" suggestion
+  and non-flag arguments are reported as unexpected. `-h`, `-V`, `--json`,
+  `--text`, and the existing `.env` behavior are unchanged
 
 - Error responses are shaped for OpenAI clients, after real clients were
   observed failing on them:
@@ -214,6 +230,9 @@ project adheres to Semantic Versioning where applicable.
   socket hanging until its own timeout; `createProxy` now catches pipeline
   crashes, logs `pipeline_crash`, and answers with an OpenAI-shaped 500 (or
   destroys the response if headers were already sent)
+- Heatmap: each 5-second render now overwrites the previous block in place
+  (ANSI cursor save/restore) instead of appending a new block below it, so
+  the terminal stream stays compact rather than scrolling indefinitely
 
 ## [Bootstrap]
 
