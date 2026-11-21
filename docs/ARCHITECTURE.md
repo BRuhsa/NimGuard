@@ -207,7 +207,7 @@ ignored; the proxy starts with fresh state.
     },
     "adaptive": {
       "effectiveRpm": 30,
-      "maxRpm": 40,
+      "maxRpm": 30,
       "minRpm": 1,
       "consecutiveSuccesses": 0,
       "consecutiveThrottles": 0,
