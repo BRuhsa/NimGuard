@@ -50,7 +50,7 @@ async function startHarness({ targetRpm = 1000, maxInFlight = 2, maxQueued = 10,
     requestTimeoutMs: 10000,
     logLevel: 'error',
     persistenceEnabled: false,
-    persistencePath: './nimvidia-limiter-state.json',
+    persistencePath: './nimguard-state.json',
   };
 
   const metrics = new Metrics();

@@ -1,9 +1,8 @@
 # Agent instructions
 
-`nimvidia-limiter` is a lightweight local API proxy for NVIDIA NIM.
-It paces outbound requests so coding agents can operate reliably within a
-limited API request budget. Node.js >=18 is required; no `npm install` is
-needed (stdlib-only).
+NimGuard is a local API proxy for NVIDIA NIM. It paces outbound requests and
+shares one scheduler across all clients in a process. Node.js 18 or newer is
+required; the project has no runtime dependencies.
 
 ## Project architecture and important directories
 
