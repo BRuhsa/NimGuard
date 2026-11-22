@@ -314,7 +314,7 @@ export function usage({ color = colorEnabled(process.stdout) } = {}) {
   ];
 
   return [
-    `${styler.bold('nimvidia-limiter')} — rate-limit-aware local proxy for NVIDIA NIM`,
+    `${styler.bold('NimGuard')} — rate-limit proxy for NVIDIA NIM`,
     '',
     heading('Usage:'),
     '  node src/index.js [options]',

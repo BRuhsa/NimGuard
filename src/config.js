@@ -23,7 +23,7 @@ const DEFAULTS = {
   REQUEST_TIMEOUT_MS: '60000',
   LOG_LEVEL: 'info',
   PERSISTENCE_ENABLED: 'false',
-  PERSISTENCE_PATH: './nimvidia-limiter-state.json',
+  PERSISTENCE_PATH: './nimguard-state.json',
 };
 
 /**

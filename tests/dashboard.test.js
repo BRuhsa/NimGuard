@@ -69,7 +69,7 @@ describe('dashboard', () => {
 
     const text = d.render();
     for (const expected of [
-      'nimvidia-limiter v0.1.0',
+      'NimGuard v0.1.0',
       '127.0.0.1:8765/v1',
       'https://integrate.api.nvidia.com/v1',
       '28→30 RPM',
@@ -115,7 +115,7 @@ describe('dashboard', () => {
     assert.match(sequence, new RegExp(`\\u001b\\[${beforeHeight}A`), 'cursor moves up to one above the panel');
     assert.ok(!sequence.includes('\u001b[J'), 'no full-screen clear; panel stays pinned');
     // The panel lines are redrawn below the log line (region grew by one line)
-    assert.ok(sequence.includes('nimvidia-limiter'), 'panel is redrawn after the log line');
+    assert.ok(sequence.includes('NimGuard'), 'panel is redrawn after the log line');
     // After logging, the region includes the log line; height should be stable on further logs
     assert.strictEqual(d.visibleHeight, beforeHeight + 1, 'region grows by exactly one log line');
     d.stop();

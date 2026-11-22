@@ -184,7 +184,7 @@ export class Dashboard {
 
     const panelLines = [
       s.dim(rule(width)),
-      `${s.bold(`nimvidia-limiter v${this.version}`)}${s.dim('  rate-limit proxy for NVIDIA NIM')}`,
+      `${s.bold(`NimGuard v${this.version}`)}${s.dim('  rate-limit proxy for NVIDIA NIM')}`,
       `${s.cyan('endpoint')} ${origin}/v1  ${dot}  ${s.cyan('status')} ${origin}/_/status`,
       `${s.cyan('upstream')} ${cfg.baseUrl}`,
       `${s.cyan('rate')} ${adaptiveState.effectiveRpm ?? cfg.targetRpm}→${cfg.targetRpm} RPM  ${dot}  ` +

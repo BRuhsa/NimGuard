@@ -1,5 +1,5 @@
 /**
- * nimvidia-limiter — application entry point.
+ * NimGuard — application entry point.
  *
  * Wires together configuration, logging, metrics, scheduler, adaptive control,
  * upstream client, and proxy server. Handles graceful shutdown and optional
@@ -72,7 +72,7 @@ function printBanner(config, { quiet = false } = {}) {
 
   const lines = [
     '',
-    `${styler.bold(`nimvidia-limiter v${VERSION}`)}${styler.dim('  rate-limit proxy for NVIDIA NIM')}`,
+    `${styler.bold(`NimGuard v${VERSION}`)}${styler.dim('  rate-limit proxy for NVIDIA NIM')}`,
     '',
     ...rows.map(([label, value]) => `  ${styler.cyan(padRight(label, labelWidth))}  ${value}`),
     '',
