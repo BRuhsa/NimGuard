@@ -47,3 +47,7 @@ Queued and in-flight requests are not restored because a restart cannot prove wh
 NimGuard binds to `127.0.0.1` by default.
 
 Network binding requires an explicit `ALLOW_NETWORK_BIND=true` because NimGuard injects the NVIDIA API key into upstream requests.
+
+## Terminal UI
+
+The interactive dashboard uses Ink and React so layout, resize handling, live updates, and keyboard input are owned by a tested component renderer rather than handwritten ANSI cursor code. Text and JSON log modes do not instantiate the TUI.

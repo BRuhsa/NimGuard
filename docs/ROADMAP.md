@@ -11,6 +11,7 @@
 - Terminal dashboard
 - Optional state persistence
 - Mock-based test suite
+- Ink interactive terminal dashboard
 
 ## Known gaps
 

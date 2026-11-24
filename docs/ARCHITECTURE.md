@@ -29,7 +29,7 @@ NimGuard is a Node.js HTTP proxy for OpenAI-compatible NVIDIA NIM clients.
 | `metrics.js` | Counters and latency samples |
 | `persistence.js` | Optional JSON state file |
 | `logger.js` | Text or JSON logging |
-| `terminal.js`, `dashboard.js`, `heatmap.js` | Terminal output |
+| `terminal.js`, `dashboard.js`, `ink-dashboard.js`, `heatmap.js` | Terminal output and Ink TUI |
 
 ## Scheduling
 

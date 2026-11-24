@@ -276,6 +276,7 @@ async function main() {
       adaptive,
       heatmap,
       version: VERSION,
+      onQuit: () => void shutdown('TUI'),
     });
   }
 

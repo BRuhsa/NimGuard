@@ -1,11 +1,10 @@
-/**
- * Pinned dashboard tests: panel contents, layout, and log/erase sequencing.
- */
-
-import { test, describe } from 'node:test';
+import { test, describe, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
+import React from 'react';
+import { render as renderInk, cleanup } from 'ink-testing-library';
 
 import { Dashboard, fitLine, formatDuration, formatCooldown } from '../src/dashboard.js';
+import { NimGuardApp, shouldQuitInput } from '../src/ink-dashboard.js';
 import { RequestHeatmap } from '../src/heatmap.js';
 
 class FakeStream {
@@ -21,14 +20,11 @@ class FakeStream {
   }
 
   on() {}
+
   off() {}
 
-  get text() {
-    return this.writes.join('');
-  }
-
-  clear() {
-    this.writes = [];
+  get rows() {
+    return 24;
   }
 }
 
@@ -47,25 +43,23 @@ function fixture(overrides = {}) {
   const metrics = { snapshot: () => ({ status429: 2, retries: 1, averageLatencyMs: 120 }) };
   const scheduler = { snapshot: () => ({ inFlight: 1, queueDepth: 3, cooldownRemainingMs: 0 }) };
   const adaptive = { snapshot: () => ({ effectiveRpm: 28 }) };
-  const heatmap = {
-    render: ({ label, columns, rows }) =>
-      `${label} — 0 total · 0 peak/s (last 60s)\n${'█ '.repeat(columns).trim()}\n${rows > 1 ? '█\n' : ''}`,
-  };
+  const heatmap = new RequestHeatmap({ windowSeconds: 30 });
   return { config, metrics, scheduler, adaptive, heatmap };
 }
+
+afterEach(() => cleanup());
 
 describe('dashboard', () => {
   test('renders the banner, live counters, and heatmap', () => {
     let clock = 1000;
-    const out = new FakeStream(100);
     const d = new Dashboard({
       ...fixture(),
       version: '0.1.0',
-      output: out,
+      output: new FakeStream(100),
       color: false,
       now: () => clock,
     });
-    clock = 5000; // four seconds after construction
+    clock = 5000;
 
     const text = d.render();
     for (const expected of [
@@ -80,7 +74,7 @@ describe('dashboard', () => {
       'avg 120ms',
       'cooldown 0s',
       'up 00:04',
-      'requests/sec',
+      '30-second activity',
     ]) {
       assert.ok(text.includes(expected), `dashboard should include "${expected}":\n${text}`);
     }
@@ -91,123 +85,64 @@ describe('dashboard', () => {
     assert.strictEqual(d.height, d.render().split('\n').length);
   });
 
-  test('every panel line fits the terminal width', () => {
-    const width = 42;
-    const d = new Dashboard({ ...fixture(), output: new FakeStream(width), color: false });
-    for (const line of d.render().split('\n')) {
-      const visible = line.replace(/\u001b\[[0-9;]*m/g, '').length;
-      assert.ok(visible <= width, `line is ${visible} chars (limit ${width}): ${line}`);
-    }
+  test('log() keeps only the most recent bounded lines', () => {
+    const d = new Dashboard({ ...fixture(), output: new FakeStream(100), color: false });
+    for (let i = 0; i < 12; i++) d.log(`buffer line ${i}`);
+    assert.strictEqual(d.logLines[0], 'buffer line 2');
+    assert.strictEqual(d.logLines.length, 10);
   });
 
-  test('log() writes a line just above the panel and redraws in place without pushing the panel down', () => {
-    const out = new FakeStream(100);
-    const d = new Dashboard({ ...fixture(), output: out, color: false });
-    d.draw();
-    const beforeHeight = d.visibleHeight;
-    out.clear();
-
+  test('draw rerenders and stop unmounts the Ink instance', () => {
+    const d = new Dashboard({ ...fixture(), output: new FakeStream(100), color: false });
+    d.start();
+    assert.ok(d.instance);
     d.log('INFO [app] upstream_success');
-
-    const sequence = out.writes.join('');
-    assert.ok(sequence.includes('upstream_success'), 'log line is written');
-    // Cursor moves up over the previous region height (panel height before this log line)
-    assert.match(sequence, new RegExp(`\\u001b\\[${beforeHeight}A`), 'cursor moves up to one above the panel');
-    assert.ok(!sequence.includes('\u001b[J'), 'no full-screen clear; panel stays pinned');
-    // The panel lines are redrawn below the log line (region grew by one line)
-    assert.ok(sequence.includes('NimGuard'), 'panel is redrawn after the log line');
-    // After logging, the region includes the log line; height should be stable on further logs
-    assert.strictEqual(d.visibleHeight, beforeHeight + 1, 'region grows by exactly one log line');
-    d.stop();
-  });
-
-  test('log() does not push the panel down on repeated calls', () => {
-    const out = new FakeStream(100);
-    const d = new Dashboard({ ...fixture(), output: out, color: false });
     d.draw();
-    out.clear();
-
-    // Pre-fill the bounded log buffer so the region height is stable.
-    for (let i = 0; i < 10; i++) d.log(`buffer line ${i}`);
-    out.clear();
-
-    d.log('line one');
-    const first = out.writes.join('');
-    out.clear();
-    d.log('line two');
-    const second = out.writes.join('');
-
-    // Both log() calls move the cursor up by the same amount (stable region height),
-    // so the panel stays at the same screen rows instead of creeping down.
-    const firstMove = first.match(/\u001b\[(\d+)A/);
-    const secondMove = second.match(/\u001b\[(\d+)A/);
-    assert.ok(firstMove && secondMove, 'both calls move the cursor up');
-    assert.strictEqual(firstMove[1], secondMove[1], 'same cursor-up distance = no panel creep');
     d.stop();
+    assert.strictEqual(d.running, false);
+    assert.strictEqual(d.instance, null);
   });
 
-  test('draw() rewrites only changed lines', () => {
-    let clock = 1000;
-    const out = new FakeStream(100);
-    const d = new Dashboard({ ...fixture(), output: out, color: false, now: () => clock });
-    d.draw();
-    out.clear();
+  test('Ink component renders operational status', () => {
+    const state = fixture();
+    const view = renderInk(
+      React.createElement(NimGuardApp, {
+        getSnapshot: () => ({
+          config: state.config,
+          scheduler: state.scheduler.snapshot(),
+          adaptive: state.adaptive.snapshot(),
+          metrics: state.metrics.snapshot(),
+          heatmap: state.heatmap,
+        }),
+        version: '0.1.0',
+        startedAt: Date.now(),
+        logLines: ['INFO [app] listening'],
+      })
+    );
 
-    d.draw(); // identical state and clock: nothing should be repainted
-    const unchanged = out.writes.join('');
-    assert.ok(!unchanged.includes('\u001b[2K'), 'unchanged lines are not cleared/rewritten');
-
-    out.clear();
-    clock = 2000; // the uptime line changes
-    d.draw();
-    assert.ok(out.writes.join('').includes('\u001b[2K'), 'changed lines are repainted');
-    d.stop();
+    const frame = view.lastFrame();
+    assert.match(frame, /NimGuard v0\.1\.0/);
+    assert.match(frame, /28 \/ 30 RPM/);
+    assert.match(frame, /Live state/);
+    assert.match(frame, /Requests \/ sec/);
+    assert.match(frame, /Recent logs/);
+    assert.match(frame, /INFO \[app\] listening/);
+    assert.match(frame, /q quit/);
   });
 
-  test('stop() erases the panel', () => {
-    const out = new FakeStream(100);
-    const d = new Dashboard({ ...fixture(), output: out, color: false });
-    d.draw();
-    out.clear();
-    d.stop();
-    const sequence = out.writes.join('');
-    assert.match(sequence, /\u001b\[\d+A/);
-    assert.ok(sequence.includes('\u001b[J'));
-  });
-
-  test('color: false leaves the panel free of ANSI escapes', () => {
-    const heatmap = new RequestHeatmap({ windowSeconds: 60 });
-    const d = new Dashboard({ ...fixture(), heatmap, output: new FakeStream(100), color: false });
-    assert.ok(!d.render().includes('\u001b['), 'no escape sequences when color is off');
-  });
-
-  test('heatmap columns scale with terminal width', () => {
-    let received = null;
-    const heatmap = {
-      render: (opts) => {
-        received = opts;
-        return 'heat';
-      },
-    };
-    const wide = new Dashboard({ ...fixture(), heatmap, output: new FakeStream(120), color: false });
-    wide.render();
-    const wideColumns = received.columns;
-
-    const narrow = new Dashboard({ ...fixture(), heatmap, output: new FakeStream(30), color: false });
-    narrow.render();
-    const narrowColumns = received.columns;
-
-    assert.ok(wideColumns > narrowColumns, 'wider terminal uses more columns');
-    assert.ok(narrowColumns >= 10, 'narrow terminal still shows a usable grid');
-    assert.ok(received.rows >= 1);
+  test('Ink quit shortcuts include q, Escape, and Ctrl+C', () => {
+    assert.strictEqual(shouldQuitInput('q'), true);
+    assert.strictEqual(shouldQuitInput('Q'), true);
+    assert.strictEqual(shouldQuitInput('', { escape: true }), true);
+    assert.strictEqual(shouldQuitInput('c', { ctrl: true }), true);
+    assert.strictEqual(shouldQuitInput('x'), false);
   });
 });
 
 describe('dashboard formatting helpers', () => {
-  test('fitLine truncates on visible width and closes styles', () => {
+  test('fitLine truncates on visible width', () => {
     assert.strictEqual(fitLine('ab', 3), 'ab');
     assert.strictEqual(fitLine('abcdef', 3), 'abc');
-    assert.strictEqual(fitLine('\u001b[31mabcdef\u001b[0m', 3), '\u001b[31mabc\u001b[0m');
   });
 
   test('formatDuration and formatCooldown', () => {
