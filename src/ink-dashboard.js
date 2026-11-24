@@ -1,0 +1,148 @@
+import React from 'react';
+import { Box, Text, useApp, useInput, useStdout } from 'ink';
+
+const e = React.createElement;
+
+export function formatDuration(ms) {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = total % 60;
+  const pad = (n) => String(n).padStart(2, '0');
+  return hours > 0
+    ? `${hours}:${pad(minutes)}:${pad(seconds)}`
+    : `${pad(minutes)}:${pad(seconds)}`;
+}
+
+export function formatCooldown(ms) {
+  if (!(ms > 0)) return '0s';
+  return ms >= 10000 ? `${Math.round(ms / 1000)}s` : `${(ms / 1000).toFixed(1)}s`;
+}
+
+function Metric({ label, value, color, emphasis = false }) {
+  return e(Box, null,
+    e(Text, { dimColor: true }, `${label} `),
+    e(Text, { bold: emphasis, color }, value)
+  );
+}
+
+export function shouldQuitInput(input, key = {}) {
+  return Boolean(input === 'q' || input === 'Q' || key.escape || (key.ctrl && input === 'c'));
+}
+
+function Heatmap({ heatmap }) {
+  const series = typeof heatmap?.series === 'function' ? heatmap.series() : [];
+  const displayLength = 30;
+  const padded = [
+    ...new Array(Math.max(0, displayLength - series.length)).fill(0),
+    ...series.slice(-displayLength),
+  ];
+
+  const cells = padded.map((count, index) => {
+    if (count >= 5) return e(Text, { key: `h-${index}-r`, color: 'red' }, '█');
+    if (count >= 3) return e(Text, { key: `h-${index}-y`, color: 'yellow' }, '█');
+    if (count >= 1) return e(Text, { key: `h-${index}-g`, color: 'green' }, '█');
+    return e(Text, { key: `h-${index}-d`, dimColor: true }, '░');
+  });
+
+  const peak = series.length > 0 ? Math.max(...series) : 0;
+  const total = series.reduce((sum, count) => sum + count, 0);
+  return e(Box, { flexDirection: 'column', borderStyle: 'round', borderColor: 'gray', paddingX: 1 },
+    e(Text, { bold: true }, 'Requests / sec'),
+    e(Box, null, ...cells),
+    e(Text, { dimColor: true }, `${total} total · ${peak} peak/s · 30-second window`),
+    e(Text, { dimColor: true }, 'idle ░  1-2 █  3-4 █  5+ █')
+  );
+}
+
+export function NimGuardApp({
+  getSnapshot,
+  version,
+  startedAt,
+  logLines,
+  onQuit,
+}) {
+  const { stdout } = useStdout();
+  const { exit } = useApp();
+  const narrow = (stdout?.columns || 80) < 72;
+
+  useInput((input, key) => {
+    if (shouldQuitInput(input, key)) {
+      if (typeof onQuit === 'function') onQuit();
+      exit();
+    }
+  });
+
+  const state = getSnapshot();
+  const cfg = state.config || {};
+  const scheduler = state.scheduler || {};
+  const adaptive = state.adaptive || {};
+  const metrics = state.metrics || {};
+  const wildcard = cfg.listenHost === '0.0.0.0' || cfg.listenHost === '::';
+  const host = wildcard ? '127.0.0.1' : cfg.listenHost;
+  const origin = `http://${host}:${cfg.listenPort}`;
+  const cooldown = formatCooldown(scheduler.cooldownRemainingMs || 0);
+  const effectiveRpm = adaptive.effectiveRpm ?? cfg.targetRpm;
+  const queuePressure = (scheduler.queueDepth || 0) >= (cfg.maxQueued || 0) * 0.75;
+
+  return e(Box, { flexDirection: 'column', width: '100%' },
+    e(Box, { borderStyle: 'round', borderColor: 'cyan', flexDirection: 'column', paddingX: 1 },
+      e(Text, { bold: true, color: 'cyan' }, `NimGuard v${version}`),
+      e(Text, { dimColor: true }, 'Local rate-limit proxy for NVIDIA NIM'),
+      e(Box, { flexDirection: narrow ? 'column' : 'row' },
+        e(Box, { flexGrow: 1, flexDirection: 'column' },
+          e(Metric, { label: 'Endpoint', value: `${origin}/v1`, color: 'cyan', emphasis: true }),
+          e(Metric, { label: 'Status', value: `${origin}/_/status` }),
+          e(Metric, { label: 'Upstream', value: cfg.baseUrl || '' })
+        ),
+        !narrow ? e(Text, null, ' ') : null,
+        e(Box, { flexDirection: 'column' },
+          e(Metric, {
+            label: 'Rate',
+            value: `${effectiveRpm} / ${cfg.targetRpm} RPM`,
+            color: effectiveRpm < cfg.targetRpm ? 'yellow' : 'green',
+            emphasis: true,
+          }),
+          e(Metric, { label: 'Ceiling', value: `${cfg.effectiveRpmCeiling} RPM` }),
+          e(Metric, { label: 'Concurrency', value: `${scheduler.inFlight || 0} / ${cfg.maxInFlight}` })
+        )
+      )
+    ),
+    e(Box, { flexDirection: narrow ? 'column' : 'row', marginTop: 1 },
+      e(Box, { flexDirection: 'column', flexGrow: 1, borderStyle: 'round', borderColor: 'gray', paddingX: 1 },
+        e(Text, { bold: true }, 'Live state'),
+        e(Metric, {
+          label: 'Queued',
+          value: String(scheduler.queueDepth || 0),
+          color: queuePressure ? 'yellow' : undefined,
+          emphasis: queuePressure,
+        }),
+        e(Metric, {
+          label: '429s',
+          value: String(metrics.status429 || 0),
+          color: metrics.status429 ? 'yellow' : undefined,
+        }),
+        e(Metric, { label: 'Retries', value: String(metrics.retries || 0) }),
+        e(Metric, { label: 'Avg latency', value: `${Math.round(metrics.averageLatencyMs || 0)}ms` }),
+        e(Metric, {
+          label: 'Cooldown',
+          value: cooldown,
+          color: cooldown === '0s' ? undefined : 'yellow',
+          emphasis: cooldown !== '0s',
+        }),
+        e(Metric, { label: 'Persistence', value: cfg.persistenceEnabled ? 'on' : 'off' }),
+        e(Metric, { label: 'Uptime', value: formatDuration(Date.now() - startedAt) })
+      ),
+      e(Box, { flexGrow: 2, marginLeft: narrow ? 0 : 1, marginTop: narrow ? 1 : 0 },
+        e(Heatmap, { heatmap: state.heatmap })
+      )
+    ),
+    e(Box, { flexDirection: 'column', marginTop: 1, borderStyle: 'round', borderColor: 'gray', paddingX: 1 },
+      e(Text, { bold: true }, 'Recent logs'),
+      logLines.length === 0
+        ? e(Text, { dimColor: true }, 'Waiting for activity...')
+        : logLines.map((line, index) => e(Text, { key: `${index}-${line}`, wrap: 'truncate' }, line))
+    ),
+    e(Text, { dimColor: true }, 'q quit · Ctrl+C quit · dashboard refreshes every second')
+  );
+}

@@ -84,10 +84,11 @@ NimGuard normalizes the path before forwarding.
 - Adaptive rate reduction and gradual recovery
 - Streaming and non-streaming responses
 - Live status endpoint and pinned terminal dashboard
+- Interactive Ink terminal dashboard with bounded logs and keyboard exit
 - Optional state persistence across restarts
 - Localhost binding by default
 
-No runtime dependencies are required.
+The proxy runtime uses Node.js standard-library modules. The terminal dashboard uses Ink and React; install them with `npm install` if they are not already present.
 
 ## Command line
 

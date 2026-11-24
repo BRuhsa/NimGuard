@@ -81,6 +81,12 @@ npm start -- --text
 npm start -- --json
 ```
 
+## TUI rendering
+
+The dashboard is the interactive default on a TTY. Use `--text` for scrolling lines or `--json` for machine-readable output.
+
+Press `q`, `Esc`, or `Ctrl+C` to stop. If the terminal is too narrow or its size is unknown, use `--text` for a stable single-line log view.
+
 ## Client disconnect
 
 The scheduler slot is released on disconnect, but upstream fetch cancellation depends on Node.js undici behavior. A client may observe an abort after a delay.
