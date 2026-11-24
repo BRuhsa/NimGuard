@@ -4,6 +4,12 @@
 
 Run `npm start -- --help` to confirm the CLI.
 
+If startup fails with `ERR_MODULE_NOT_FOUND: Cannot find package 'react'` (or `'ink'`), the dashboard dependencies are missing. Install them from the repository root:
+
+```bash
+npm install
+```
+
 If the configuration error names `NIM_API_KEY`, copy the key template and set a raw key:
 
 ```bash

@@ -4,7 +4,9 @@
 
 NimGuard uses Node.js 18 or newer and the standard library.
 
-There are no runtime dependencies. Native `http`, `https`, `fetch`, `node:test`, and `node:assert` cover the proxy and test suite.
+The proxy core has no runtime dependencies. Native `http`, `https`, `fetch`, `node:test`, and `node:assert` cover the proxy and test suite.
+
+The interactive terminal dashboard is built with Ink and React (`ink` and `react` in `package.json`). They are the only runtime dependencies and are installed with `npm install`.
 
 ## Separate rate limiting and concurrency
 

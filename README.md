@@ -11,6 +11,7 @@ Requires Node.js 18 or newer.
 ```bash
 git clone https://github.com/BRuhsa/nimguard.git
 cd nimguard
+npm install
 cp .env.example .env
 ```
 

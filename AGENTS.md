@@ -2,7 +2,8 @@
 
 NimGuard is a local API proxy for NVIDIA NIM. It paces outbound requests and
 shares one scheduler across all clients in a process. Node.js 18 or newer is
-required; the project has no runtime dependencies.
+required. The proxy core uses only the Node.js standard library; the terminal
+dashboard depends on Ink and React, so run `npm install` before starting.
 
 ## Project architecture and important directories
 
@@ -33,8 +34,8 @@ required; the project has no runtime dependencies.
 - `npm test` — run the mock-based test suite
 - `npm run lint` — syntax-check all `.js` files
 
-No `npm install` is required. Copy `.env.example` to `.env` and set
-`NIM_API_KEY` before starting.
+Run `npm install` once (it installs Ink and React for the dashboard). Copy
+`.env.example` to `.env` and set `NIM_API_KEY` before starting.
 
 ## Formatting, linting, testing, and validation requirements
 
@@ -61,9 +62,10 @@ No `npm install` is required. Copy `.env.example` to `.env` and set
 
 ## Dependency management rules
 
-- No external runtime dependencies (Node.js stdlib only)
+- The proxy core uses only the Node.js standard library
+- The terminal dashboard is the only place that may use external packages:
+  `ink` and `react`, pinned in `package.json` and `package-lock.json`
 - Do not add dependencies just to satisfy a checklist
-- `package.json` has no `dependencies`; only `"type": "module"` and `engines`
 
 ## Security and secret-handling rules
 
