@@ -21,7 +21,6 @@ import * as retry from './retry.js';
 import { createProxy } from './proxy.js';
 import { loadState, saveState } from './persistence.js';
 import { heatmap } from './heatmap.js';
-import { Dashboard } from './dashboard.js';
 
 const logger = child({ component: 'app' });
 const VERSION = readVersion();
@@ -273,6 +272,10 @@ async function main() {
   // Non-TTY / --text / --json modes never create one.
   let dashboard = null;
   if (mode === 'dashboard') {
+    // Lazily import the Ink dashboard only when it will be used. The dashboard
+    // depends on `ink` and `react`, which are optional runtime dependencies —
+    // the proxy core must start (e.g. in --json or --text mode) without them.
+    const { Dashboard } = await import('./dashboard.js');
     dashboard = new Dashboard({
       config,
       metrics,

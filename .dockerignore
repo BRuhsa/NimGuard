@@ -1,0 +1,14 @@
+node_modules/
+npm-debug.log*
+.env
+.env.local
+.env.*.local
+nimguard-state.json
+*.log
+.git/
+.github/
+tests/
+docs/
+README.md
+LICENSE
+AGENTS.md

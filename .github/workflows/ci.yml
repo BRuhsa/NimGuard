@@ -30,3 +30,6 @@ jobs:
 
       - name: Syntax-check all JavaScript files
         run: npm run lint
+
+      - name: Smoke-test that the CLI entry point loads (--help)
+        run: npm start -- --help
