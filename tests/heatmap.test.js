@@ -75,43 +75,50 @@ describe('request heatmap', () => {
     assert.strictEqual(h.total(), 5);
   });
 
-  test('render lays out oldest → newest with the newest cell bottom-right', () => {
+  test('render lays out oldest → newest with the newest cell rightmost', () => {
     const h = new RequestHeatmap({ windowSeconds: 10 });
     // snapshot() is documented newest-first; stub it for a deterministic grid.
     h.snapshot = () => [9, 8, 7, 6, 5, 4, 3, 2, 1, 0];
     const out = h.render({ columns: 10, rows: 1, legend: false });
     const cells = out.split('\n')[1].split(' ');
-    assert.ok(cells[0].includes('\u001b[38;5;238m'), 'oldest (0) is the idle leftmost cell');
-    assert.ok(cells[9].includes('\u001b[38;5;196m'), 'newest (9) is the hottest rightmost cell');
+    assert.ok(cells[0].includes('\u001b[2m'), 'oldest (0) is the dim idle leftmost cell');
+    assert.ok(cells[0].includes('░'), 'idle cell uses the lower block');
+    assert.ok(cells[9].includes('\u001b[31m'), 'newest (9) is the red rightmost cell');
+    assert.ok(cells[9].includes('█'), 'active cell uses the full block');
   });
 
   test('render pads the oldest side when the grid is larger than the window', () => {
     const h = new RequestHeatmap({ windowSeconds: 2 });
     h.snapshot = () => [5, 0]; // newest first → series [0, 5]
     const cells = h.render({ columns: 4, rows: 1, legend: false }).split('\n')[1].split(' ');
-    assert.ok(cells[0].includes('\u001b[38;5;238m'), 'padded idle cell on the left');
-    assert.ok(cells[3].includes('\u001b[38;5;196m'), 'newest stays bottom-right');
+    assert.ok(cells[0].includes('\u001b[2m'), 'padded idle cell on the left');
+    assert.ok(cells[0].includes('░'), 'idle cell uses the lower block');
+    assert.ok(cells[3].includes('\u001b[31m'), 'newest stays rightmost');
+    assert.ok(cells[3].includes('█'), 'active cell uses the full block');
   });
 
   test('render drops the oldest buckets when the grid is smaller than the window', () => {
     const h = new RequestHeatmap({ windowSeconds: 4 });
     h.snapshot = () => [5, 2, 1, 0]; // newest first → series [0, 1, 2, 5]
     const cells = h.render({ columns: 2, rows: 1, legend: false }).split('\n')[1].split(' ');
-    assert.ok(cells[0].includes('\u001b[38;5;34m'), 'shows the recent bucket (2), not the oldest');
-    assert.ok(cells[1].includes('\u001b[38;5;196m'), 'newest stays rightmost');
+    assert.ok(cells[0].includes('\u001b[32m'), 'shows the recent bucket (2), not the oldest');
+    assert.ok(cells[0].includes('█'), 'active cell uses the full block');
+    assert.ok(cells[1].includes('\u001b[31m'), 'newest stays rightmost');
   });
 
   test('legend has four distinct intensity levels', () => {
     const h = new RequestHeatmap({ windowSeconds: 10 });
     const out = h.render({ columns: 10, rows: 1 });
     const legend = out.split('\n').at(-1);
-    for (const label of ['0', '1-2', '3-4', '5+']) {
+    for (const label of ['idle', '1-2', '3-4', '5+']) {
       assert.ok(legend.includes(label), `legend includes ${label}`);
     }
-    for (const code of ['38;5;238', '38;5;34', '38;5;220', '38;5;196']) {
-      assert.ok(legend.includes(`\u001b[${code}m`), `legend uses color ${code}`);
-    }
+    assert.ok(legend.includes('\u001b[2m'), 'legend is dim');
+    assert.ok(legend.includes('\u001b[0m'), 'legend resets color');
+    assert.ok(legend.includes('░'), 'legend idle marker is the lower block');
+    assert.ok(legend.includes('█'), 'legend active markers use the full block');
     assert.ok(!legend.includes('11+'), 'old six-level labels are gone');
+    assert.ok(!legend.includes('\u001b[38;5;'), 'no 256-color codes remain');
   });
 
   test('render({ color: false }) emits plain blocks without ANSI', () => {
