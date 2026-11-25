@@ -61,10 +61,10 @@ describe('persistence', () => {
     });
   });
 
-  test('loadState throws on a corrupt (unparseable) state file', async () => {
+  test('loadState returns null for a corrupt (unparseable) state file', async () => {
     await withTempState(async (file) => {
       await fs.writeFile(file, 'not json at all', 'utf8');
-      await assert.rejects(loadState(file));
+      assert.strictEqual(await loadState(file), null);
     });
   });
 

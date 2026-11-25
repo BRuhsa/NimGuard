@@ -69,10 +69,14 @@ export class RequestHeatmap {
    * @param {number} [count=1]
    */
   record(count = 1) {
+    const n = Math.floor(count);
+    if (!Number.isFinite(n) || n < 0) {
+      throw new RangeError('record(): count must be a non-negative integer');
+    }
     this._tick();
     const now = Math.floor(Date.now() / 1000);
     const index = now % this.windowSeconds;
-    this.buckets[index] += count;
+    this.buckets[index] += n;
   }
 
   /** Return counts most-recent-second first. */

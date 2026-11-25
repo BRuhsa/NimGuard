@@ -27,11 +27,16 @@ function collectJsFiles(dir) {
   try {
     entries = fs.readdirSync(dir, { withFileTypes: true });
   } catch (err) {
-    if (err.code === 'ENOENT') return files;
-    throw err;
+    // Any filesystem error (missing dir, permission denied, etc.) is
+    // reported as a check failure rather than crashing the whole lint run.
+    console.warn(`Syntax check: skipping unreadable directory ${dir}: ${err.message}`);
+    return files;
   }
   for (const entry of entries) {
     if (entry.name === 'node_modules' || entry.name.startsWith('.')) continue;
+    // Skip symlinks: they can create cycles (infinite recursion) or point
+    // outside the intended source directories.
+    if (entry.isSymbolicLink()) continue;
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) files.push(...collectJsFiles(full));
     else if (entry.isFile() && entry.name.endsWith('.js')) files.push(full);

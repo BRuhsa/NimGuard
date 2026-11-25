@@ -103,8 +103,8 @@ export function NimGuardApp({
             color: effectiveRpm < cfg.targetRpm ? 'yellow' : 'green',
             emphasis: true,
           }),
-          e(Metric, { label: 'Ceiling', value: `${cfg.effectiveRpmCeiling} RPM` }),
-          e(Metric, { label: 'Concurrency', value: `${scheduler.inFlight || 0} / ${cfg.maxInFlight}` })
+          e(Metric, { label: 'Ceiling', value: `${cfg.effectiveRpmCeiling ?? cfg.assumedRpmCeiling ?? '–'} RPM` }),
+          e(Metric, { label: 'Concurrency', value: `${scheduler.inFlight || 0} / ${cfg.maxInFlight ?? '–'}` })
         )
       )
     ),

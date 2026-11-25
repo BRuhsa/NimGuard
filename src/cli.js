@@ -43,7 +43,6 @@ const BOOLEAN_FLAGS = [
   { flags: ['--text'], key: 'text' },
   { flags: ['--dashboard'], key: 'dashboard' },
   { flags: ['-q', '--quiet'], key: 'quiet' },
-  { flags: ['--no-banner'], key: 'quiet' },
 ];
 
 const NO_PERSISTENCE = '--no-persistence';
@@ -208,6 +207,11 @@ export function parseArgs(argv) {
 
     if (arg === NO_PERSISTENCE) {
       opts.overrides.PERSISTENCE_ENABLED = 'false';
+      continue;
+    }
+
+    if (arg === '--no-banner') {
+      opts.banner = false;
       continue;
     }
 

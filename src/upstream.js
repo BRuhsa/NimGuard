@@ -173,7 +173,10 @@ export class UpstreamClient {
       return {
         statusCode: res.status,
         headers: responseHeaders,
-        body: res.body,
+        // Node's fetch returns a null body for HEAD and 204/304 responses.
+        // Return an empty readable stream so callers can always call
+        // getReader() / pipeToClient() without a null check.
+        body: res.body ?? ReadableStream.from([]),
         ok: res.ok,
         cancel,
       };

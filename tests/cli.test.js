@@ -90,10 +90,13 @@ test('parseArgs handles persistence and env-file', () => {
   assert.strictEqual(envFile.envFile, '.env.test');
 });
 
-test('parseArgs sets quiet for --quiet and --no-banner', () => {
+test('parseArgs sets quiet for --quiet and banner for --no-banner', () => {
   assert.strictEqual(parseArgs(['-q']).quiet, true);
   assert.strictEqual(parseArgs(['--quiet']).quiet, true);
-  assert.strictEqual(parseArgs(['--no-banner']).quiet, true);
+  // --no-banner suppresses only the banner; it must not force quiet mode
+  // (which would also disable the dashboard).
+  assert.strictEqual(parseArgs(['--no-banner']).banner, false);
+  assert.strictEqual(parseArgs(['--no-banner']).quiet, false);
 });
 
 test('parseArgs reports invalid override values as errors', () => {

@@ -462,7 +462,8 @@ async function dispatch(run, requestBody) {
       if (upstreamResponse.statusCode === 429) metrics.record429();
 
       // Decide whether to retry before committing to sending the response.
-      if (!upstreamResponse.ok && retry.isRetryableStatus(upstreamResponse.statusCode) && attempt < config.maxRetries) {
+      const retryableStatus = retry.isRetryableStatus(upstreamResponse.statusCode);
+      if (!upstreamResponse.ok && retryableStatus && attempt < config.maxRetries) {
         const decision = retry.decideRetry({
           attempt,
           maxRetries: config.maxRetries,
@@ -472,7 +473,10 @@ async function dispatch(run, requestBody) {
         });
 
         if (!decision.retryable) {
-          // Exhausted retries on a retryable status; forward the last response.
+          // Exhausted retries on a retryable status: apply the throttle so
+          // adaptive control reacts to the final response, then forward it.
+          adaptive.onThrottle();
+          adaptive.applyTo(scheduler);
           return { response: upstreamResponse };
         }
 
@@ -509,7 +513,14 @@ async function dispatch(run, requestBody) {
         continue;
       }
 
-      // Non-retryable or success: forward this response.
+      // Non-retryable or success: forward this response. When retries are
+      // exhausted on a retryable status (no further attempt will happen),
+      // still apply the throttle so the adaptive rate drops even though no
+      // retry will be issued.
+      if (retryableStatus && attempt >= config.maxRetries) {
+        adaptive.onThrottle();
+        adaptive.applyTo(scheduler);
+      }
       return { response: upstreamResponse };
     } catch (err) {
       error = err;

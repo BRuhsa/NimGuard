@@ -26,8 +26,10 @@ export async function loadState(path) {
     if (!parsed || parsed.version !== STATE_VERSION) return null;
     return parsed.state;
   } catch (err) {
+    // A missing or unreadable/corrupt state file is treated as "no state":
+    // a bad persistence file must never disrupt startup.
     if (err.code === 'ENOENT') return null;
-    throw err;
+    return null;
   }
 }
 
