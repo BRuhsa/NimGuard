@@ -180,7 +180,7 @@ export class Scheduler {
    * @returns {Promise<{ release: Function }>}
    */
   async acquire(request, { signal } = {}) {
-    // The caller may already be gone by the time we get here.
+    // If already aborted, never take a slot or enter the queue.
     if (signal?.aborted) throw new ClientGoneError();
 
     // Only take a slot directly when nobody is already waiting, so queued
@@ -210,8 +210,18 @@ export class Scheduler {
           // A queue slot just freed up; a live request may be waiting.
           this._drain();
         };
+        // Register the listener before pushing so an abort that lands between
+        // the initial check and this point is still observed (it wins the
+        // race instead of leaving a dead entry in the queue).
         signal.addEventListener('abort', onAbort, { once: true });
         entry.removeAbortListener = () => signal.removeEventListener('abort', onAbort);
+
+        // Re-check after registration: an abort may have landed in the window
+        // between the initial check and listener attachment.
+        if (signal.aborted) {
+          onAbort();
+          return;
+        }
       }
 
       this.queue.push(entry);

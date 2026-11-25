@@ -23,23 +23,39 @@ export function createMockUpstream() {
       const path = req.url;
       requests.push({ method: req.method, url: path, headers: req.headers, body });
 
-      let config = routes.get(path) || defaultConfig;
+      let config;
+      try {
+        config = routes.get(path) || defaultConfig;
 
-      // Support a handler function (sync or async) for dynamic responses.
-      if (typeof config === 'function') {
-        const result = config({ req, requests, body });
-        config = result && typeof result.then === 'function' ? await result : result;
+        // Support a handler function (sync or async) for dynamic responses.
+        if (typeof config === 'function') {
+          const result = config({ req, requests, body });
+          config = result && typeof result.then === 'function' ? await result : result;
+        }
+
+        // Support body being a function (sync or async).
+        if (config && typeof config.body === 'function') {
+          const result = config.body();
+          config.body = result && typeof result.then === 'function' ? await result : result;
+        }
+      } catch (err) {
+        // A misbehaving route handler must not crash the mock server or
+        // surface as an unhandled rejection that obscures the real failure.
+        try {
+          res.writeHead(500, { 'content-type': 'text/plain' });
+          res.end(String(err && err.message ? err.message : err));
+        } catch (_) {}
+        return;
       }
 
-      // Support body being a function (sync or async).
-      if (config && typeof config.body === 'function') {
-        const result = config.body();
-        config.body = result && typeof result.then === 'function' ? await result : result;
-      }
-
-      // Simulate upstream delay.
+      // Simulate upstream delay. The timer is unref'd so it cannot keep the
+      // process alive, and cleared if the response closes before it fires.
       if (config.delayMs) {
-        setTimeout(() => respond(res, config), config.delayMs);
+        const timer = setTimeout(() => respond(res, config), config.delayMs);
+        timer.unref?.();
+        const clearTimer = () => clearTimeout(timer);
+        res.once('close', clearTimer);
+        res.once('finish', clearTimer);
         return;
       }
       respond(res, config);
@@ -47,22 +63,42 @@ export function createMockUpstream() {
   });
 
   function respond(res, config) {
-    res.writeHead(config.statusCode, config.headers || {});
+    // The client may have disconnected before a delayed response fires.
+    if (res.writableEnded || res.destroyed) return;
+    try {
+      res.writeHead(config.statusCode, config.headers || {});
+    } catch (_) {
+      return;
+    }
     if (config.stream) {
       // Streaming SSE-like response.
       let i = 0;
-      const iv = setInterval(() => {
-        if (i >= streamChunks.length) {
+      let iv;
+      const stop = () => clearInterval(iv);
+      res.once('close', stop);
+      res.once('finish', stop);
+      iv = setInterval(() => {
+        if (res.writableEnded || res.destroyed) {
           clearInterval(iv);
-          res.end();
           return;
         }
-        res.write(streamChunks[i++]);
+        if (i >= streamChunks.length) {
+          clearInterval(iv);
+          res.removeListener('close', stop);
+          res.removeListener('finish', stop);
+          try { res.end(); } catch (_) {}
+          return;
+        }
+        try { res.write(streamChunks[i++]); } catch (_) {
+          clearInterval(iv);
+          res.removeListener('close', stop);
+          res.removeListener('finish', stop);
+        }
       }, 20);
     } else if (config.body !== undefined) {
-      res.end(config.body);
+      try { res.end(config.body); } catch (_) {}
     } else {
-      res.end();
+      try { res.end(); } catch (_) {}
     }
   }
 

@@ -47,10 +47,10 @@ export function isExternalListenHost(host) {
  * only when logs are in text mode, and only when the banner is not quieted.
  * JSON output stays machine-parseable.
  * @param {object} config
- * @param {{quiet?: boolean}} [opts]
+ * @param {{quiet?: boolean, banner?: boolean}} [opts]
  */
-function printBanner(config, { quiet = false } = {}) {
-  if (quiet) return;
+function printBanner(config, { quiet = false, banner = true } = {}) {
+  if (quiet || !banner) return;
 
   const styler = createStyler({ color: colorEnabled(process.stdout) });
   const wildcard = config.listenHost === '0.0.0.0' || config.listenHost === '::';
@@ -139,7 +139,11 @@ async function restoreState(persistencePath, metrics, adaptive, scheduler) {
     if (!state) return;
     if (state.metrics) metrics.restore(state.metrics);
     if (state.adaptive) {
-      Object.assign(adaptive, state.adaptive);
+      // Restore through a dedicated method that re-clamps invariants so a
+      // corrupted or hand-edited state file cannot program the scheduler
+      // with an invalid rate (effectiveRpm above maxRpm, minRpm above
+      // maxRpm).
+      adaptive.restore(state.adaptive);
       // Apply the restored effective RPM to the scheduler so the rolling
       // window pacing reflects the persisted rate instead of starting fresh.
       adaptive.applyTo(scheduler);
@@ -291,7 +295,9 @@ async function main() {
       setTextSink((line) => dashboard.log(line));
       dashboard.start();
     } else if (logFormat() === 'text') {
-      printBanner(config, { quiet: opts.quiet });
+      // --quiet suppresses the banner; --no-banner suppresses only the banner
+      // (leaving the dashboard/text mode decision to resolveMode).
+      printBanner(config, { quiet: opts.quiet, banner: opts.banner !== false });
     }
   });
 

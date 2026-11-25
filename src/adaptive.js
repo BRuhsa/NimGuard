@@ -112,4 +112,42 @@ export class AdaptiveRateController {
       lastChangeReason: this.lastChangeReason,
     };
   }
+
+  /**
+   * Restore persisted adaptive state, re-clamping invariants so a corrupted
+   * or hand-edited state file cannot program the scheduler with an invalid
+   * rate (e.g. effectiveRpm above maxRpm, or minRpm above maxRpm).
+   * @param {object} snapshot
+   */
+  restore(snapshot) {
+    if (!snapshot || typeof snapshot !== 'object') return;
+    if (Number.isFinite(snapshot.maxRpm)) this.maxRpm = Math.max(1, Math.floor(snapshot.maxRpm));
+    if (Number.isFinite(snapshot.minRpm)) {
+      this.minRpm = Math.max(1, Math.min(Math.floor(snapshot.minRpm), this.maxRpm));
+    }
+    if (Number.isFinite(snapshot.decreaseFactor)) {
+      this.decreaseFactor = Math.min(0.99, Math.max(0.1, snapshot.decreaseFactor));
+    }
+    if (Number.isFinite(snapshot.increaseStep)) {
+      this.increaseStep = Math.max(1, Math.floor(snapshot.increaseStep));
+    }
+    if (Number.isFinite(snapshot.successWindow)) {
+      this.successWindow = Math.max(1, Math.floor(snapshot.successWindow));
+    }
+    if (Number.isFinite(snapshot.effectiveRpm)) {
+      this.effectiveRpm = Math.max(
+        this.minRpm,
+        Math.min(this.maxRpm, Math.floor(snapshot.effectiveRpm)),
+      );
+    }
+    if (Number.isFinite(snapshot.consecutiveSuccesses)) {
+      this.consecutiveSuccesses = Math.max(0, Math.floor(snapshot.consecutiveSuccesses));
+    }
+    if (Number.isFinite(snapshot.consecutiveThrottles)) {
+      this.consecutiveThrottles = Math.max(0, Math.floor(snapshot.consecutiveThrottles));
+    }
+    if (typeof snapshot.lastChangeReason === 'string') {
+      this.lastChangeReason = snapshot.lastChangeReason;
+    }
+  }
 }
