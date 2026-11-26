@@ -90,6 +90,7 @@ export class Dashboard {
     this.logLines = [];
     this.timer = null;
     this.instance = null;
+    this.paused = false;
   }
 
   _snapshot() {
@@ -108,7 +109,11 @@ export class Dashboard {
       version: this.version,
       startedAt: this.startedAt,
       logLines: this.logLines,
+      paused: this.paused,
       onQuit: this.onQuit,
+      onTogglePause: () => this.togglePause(),
+      onClearLogs: () => this.clearLogs(),
+      onRefresh: () => this.draw(),
     });
   }
 
@@ -149,7 +154,7 @@ export class Dashboard {
   }
 
   draw() {
-    if (!this.running) return;
+    if (!this.running || this.paused) return;
     this.instance.rerender(this._element());
   }
 
@@ -157,6 +162,34 @@ export class Dashboard {
     this.logLines.push(String(line));
     if (this.logLines.length > MAX_LOG_LINES) this.logLines.shift();
     this.draw();
+  }
+
+  /** Pause auto-refresh; queued log lines are still captured and shown on resume. */
+  pause() {
+    this.paused = true;
+  }
+
+  /** Resume auto-refresh and redraw with the latest state. */
+  resume() {
+    this.paused = false;
+    this.draw();
+  }
+
+  /** Toggle pause state; returns the new paused state. */
+  togglePause() {
+    this.paused = !this.paused;
+    if (!this.paused) this.draw();
+    return this.paused;
+  }
+
+  /** Clear the recent-log buffer and redraw. */
+  clearLogs() {
+    this.logLines = [];
+    this.draw();
+  }
+
+  get pausedState() {
+    return this.paused;
   }
 
   start() {
