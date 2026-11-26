@@ -268,8 +268,8 @@ async function main() {
   }
 
   // Interactive dashboard: a pinned bottom region holding the banner, live
-  // counters, and the 10-second request heatmap shown over a 30-second
-  // dashboard window. Log lines scroll above it via the logger's text sink.
+  // counters, and the 30-second request heatmap. Log lines scroll above it
+  // via the logger's text sink.
   // Non-TTY / --text / --json modes never create one.
   let dashboard = null;
   if (mode === 'dashboard') {
