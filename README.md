@@ -85,7 +85,7 @@ NimGuard normalizes the path before forwarding.
 - Adaptive rate reduction and gradual recovery
 - Streaming and non-streaming responses
 - Live status endpoint and pinned terminal dashboard
-- Interactive Ink terminal dashboard: health banner, live counters, color-coded metrics, latency sparkline, request heatmap with time axis, recent-requests table, bounded logs, and keyboard controls
+- Interactive Ink terminal dashboard: health banner, progress bars for rate/concurrency/queue budgets, color-coded metrics with success rate and p95 latency, latency sparkline, 30-second request heatmap with time axis, recent-requests table with top endpoints, bounded logs, and keyboard controls
 - Optional state persistence across restarts
 - Localhost binding by default
 
@@ -162,11 +162,12 @@ The response includes configuration, scheduler state, adaptive rate state, queue
 
 When run on an interactive terminal, NimGuard shows a pinned Ink dashboard with:
 
-- **Health banner** — service identity, endpoints, and an at-a-glance HEALTHY / DEGRADED / UNHEALTHY badge (based on 429s, cooldown, latency, and queue pressure)
-- **Live state** — queued, 429s, retries, color-coded average latency with a sparkline, cooldown, persistence, uptime, and the adaptive rate-change reason
-- **Request heatmap** — 30-second requests-per-second activity graph (idle ░ → green → yellow → red) with a −30s … now time axis
-- **Recent requests** — per-request table with time, method, path, color-coded status, latency, and retry count
+- **Health banner** — service identity, endpoints, rate/ceiling, and a HEALTHY / DEGRADED / UNHEALTHY badge (based on 429s, cooldown, latency, and queue pressure) pinned to the right edge
+- **Live state** — health-colored panel with progress bars for the rolling rate window, in-flight concurrency, and queue depth; plus 429s, retries, success %, p95 and average latency (with sparkline), totals, cooldown, persistence, uptime, and the adaptive rate-change reason
+- **Request heatmap** — full 30-second requests-per-second graph (idle ░ → green → yellow → red) with a −30s … now time axis, totals, and a color-matched legend
+- **Recent requests** — top-endpoints summary line plus a per-request table with time, method, path, color-coded status, latency, and retry count
 - **Recent logs** — bounded scrolling log lines above the pinned panel
+- **Footer** — clock, terminal width, live/paused state, and key hints
 
 Keyboard controls while the dashboard is open:
 
@@ -178,7 +179,7 @@ Keyboard controls while the dashboard is open:
 | `r` | Refresh now |
 | `h`, `?` | Show / hide this help |
 
-The dashboard refreshes every second. On non-TTY output (piped or redirected) NimGuard emits JSON Lines logs instead; the plain-text export includes a `Health:` summary line.
+The dashboard refreshes every second. On non-TTY output (piped or redirected) NimGuard emits JSON Lines logs instead; the plain-text export includes `Health:` and `success … · p95 …` summary lines.
 
 ## Persistence
 
