@@ -4,7 +4,7 @@ import { execSync } from 'child_process';
 import { writeFileSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { NimGuardApp, formatDuration, formatCooldown } from './ink-dashboard.js';
+import { NimGuardApp, formatDuration, formatCooldown, healthStatus } from './ink-dashboard.js';
 
 const MAX_LOG_LINES = 10;
 const REFRESH_MS = 1000;
@@ -132,6 +132,13 @@ export class Dashboard {
 
     return [
       `NimGuard v${this.version}  rate-limit proxy for NVIDIA NIM`,
+      `Health: ${healthStatus({
+        status429: metrics.status429,
+        inCooldown: scheduler.inCooldown,
+        averageLatencyMs: metrics.averageLatencyMs,
+        queueDepth: scheduler.queueDepth,
+        maxQueued: cfg.maxQueued,
+      }).label}`,
       `${origin}/v1`,
       `${origin}/_/status`,
       cfg.baseUrl || '',
