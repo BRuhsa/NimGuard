@@ -19,6 +19,45 @@ export function formatCooldown(ms) {
   return ms >= 10000 ? `${Math.round(ms / 1000)}s` : `${(ms / 1000).toFixed(1)}s`;
 }
 
+// One-eighth block sparkline: ▁ (lowest) through █ (highest).
+const SPARKLINE = '▁▂▃▄▅▆▇█';
+
+export function sparkline(values) {
+  const samples = Array.isArray(values) ? values : [];
+  if (samples.length === 0) return '';
+  const max = Math.max(...samples);
+  if (max <= 0) return SPARKLINE[0].repeat(samples.length);
+  return samples.map((v) => {
+    const idx = Math.min(7, Math.floor((Number(v) / max) * 8));
+    return SPARKLINE[idx];
+  }).join('');
+}
+
+/**
+ * Derive an at-a-glance health status from the current snapshot.
+ * @param {object} s
+ * @returns {{label: string, color: string}}
+ */
+export function healthStatus({
+  status429 = 0,
+  inCooldown = false,
+  averageLatencyMs = 0,
+  queueDepth = 0,
+  maxQueued = 0,
+} = {}) {
+  const critical =
+    status429 > 0 ||
+    inCooldown ||
+    averageLatencyMs > 15000 ||
+    (maxQueued && queueDepth >= maxQueued);
+  if (critical) return { label: 'UNHEALTHY', color: 'red' };
+  const degraded =
+    averageLatencyMs > 8000 ||
+    (maxQueued && queueDepth >= Math.max(1, Math.floor(maxQueued * 0.75)));
+  if (degraded) return { label: 'DEGRADED', color: 'yellow' };
+  return { label: 'HEALTHY', color: 'green' };
+}
+
 function Metric({ label, value, color, emphasis = false }) {
   return e(Box, null,
     e(Text, { dimColor: true }, `${label} `),
@@ -30,7 +69,22 @@ export function shouldQuitInput(input, key = {}) {
   return Boolean(input === 'q' || input === 'Q' || key.escape || (key.ctrl && input === 'c'));
 }
 
+function HealthBadge({ snapshot }) {
+  const metrics = snapshot.metrics || {};
+  const scheduler = snapshot.scheduler || {};
+  const health = healthStatus({
+    status429: metrics.status429,
+    inCooldown: scheduler.inCooldown,
+    averageLatencyMs: metrics.averageLatencyMs,
+    queueDepth: scheduler.queueDepth,
+    maxQueued: snapshot.config?.maxQueued,
+  });
+  return e(Text, { bold: true, color: health.color }, `● ${health.label}`);
+}
+
 function Heatmap({ heatmap }) {
+  const { stdout } = useStdout();
+  const columns = stdout?.columns || 80;
   const series = typeof heatmap?.series === 'function' ? heatmap.series() : [];
   const displayLength = 30;
   const padded = [
@@ -47,9 +101,16 @@ function Heatmap({ heatmap }) {
 
   const peak = series.length > 0 ? Math.max(...series) : 0;
   const total = series.reduce((sum, count) => sum + count, 0);
+  // Time axis: mark the oldest and newest cell so the graph is anchored.
+  const nowMark = columns > 60 ? e(Text, { dimColor: true }, 'now') : null;
+  const startMark = columns > 60 ? e(Text, { dimColor: true }, '−30s') : null;
   return e(Box, { flexDirection: 'column', borderStyle: 'round', borderColor: 'gray', paddingX: 1 },
     e(Text, { bold: true }, 'Requests / sec'),
     e(Box, null, ...cells),
+    e(Box, { flexDirection: 'row', justifyContent: 'spaceBetween', marginTop: 1 },
+      startMark,
+      nowMark
+    ),
     e(Text, { dimColor: true }, `${total} total · ${peak} peak/s · 30-second window`),
     e(Text, { dimColor: true }, 'idle ░  1-2 █  3-4 █  5+ █')
   );
@@ -87,10 +148,15 @@ export function NimGuardApp({
   const queuePressure = (scheduler.queueDepth || 0) >= (cfg.maxQueued || 0) * 0.75;
 
   return e(Box, { flexDirection: 'column', width: '100%' },
-    // Header banner: service identity and endpoints
+    // Header banner: service identity, endpoints, and at-a-glance health
     e(Box, { borderStyle: 'round', borderColor: 'cyan', flexDirection: 'column', paddingX: 1, marginBottom: 1 },
-      e(Text, { bold: true, color: 'cyan' }, `NimGuard v${version}`),
-      e(Text, { dimColor: true }, 'Local rate-limit proxy for NVIDIA NIM'),
+      e(Box, { flexDirection: 'row', justifyContent: 'spaceBetween', alignItems: 'center' },
+        e(Box, { flexDirection: 'column' },
+          e(Text, { bold: true, color: 'cyan' }, `NimGuard v${version}`),
+          e(Text, { dimColor: true }, 'Local rate-limit proxy for NVIDIA NIM')
+        ),
+        e(HealthBadge, { snapshot: state })
+      ),
       e(Box, { flexDirection: narrow ? 'column' : 'row', marginTop: 1 },
         e(Box, { flexGrow: 1, flexDirection: 'column' },
           e(Metric, { label: 'Endpoint', value: `${origin}/v1`, color: 'cyan', emphasis: true }),
@@ -124,18 +190,25 @@ export function NimGuardApp({
         e(Metric, {
           label: '429s',
           value: String(metrics.status429 || 0),
-          color: metrics.status429 ? 'yellow' : undefined,
+          color: metrics.status429 ? 'red' : undefined,
+          emphasis: metrics.status429 > 0,
         }),
         e(Metric, { label: 'Retries', value: String(metrics.retries || 0) }),
-        e(Metric, { label: 'Avg latency', value: `${Math.round(metrics.averageLatencyMs || 0)}ms` }),
-        e(Metric, {
-          label: 'Cooldown',
-          value: cooldown,
-          color: cooldown === '0s' ? undefined : 'yellow',
-          emphasis: cooldown !== '0s',
-        }),
+        e(Box, { flexDirection: 'row', alignItems: 'center' },
+          e(Metric, {
+            label: 'Avg latency',
+            value: `${Math.round(metrics.averageLatencyMs || 0)}ms`,
+            color: metrics.averageLatencyMs > 8000 ? 'red' : metrics.averageLatencyMs > 4000 ? 'yellow' : undefined,
+            emphasis: metrics.averageLatencyMs > 8000,
+          }),
+          e(Text, { dimColor: true }, `  ${sparkline(metrics.recentLatencyMs || [])}`),
+        ),
+        e(Metric, { label: 'Cooldown', value: cooldown, color: cooldown === '0s' ? undefined : 'yellow', emphasis: cooldown !== '0s' }),
         e(Metric, { label: 'Persistence', value: cfg.persistenceEnabled ? 'on' : 'off' }),
-        e(Metric, { label: 'Uptime', value: formatDuration(Date.now() - startedAt) })
+        e(Metric, { label: 'Uptime', value: formatDuration(Date.now() - startedAt) }),
+        adaptive.lastChangeReason && adaptive.lastChangeReason !== 'initialized'
+          ? e(Text, { dimColor: true, color: 'gray' }, `Adaptive: ${adaptive.lastChangeReason}`)
+          : null
       ),
       !narrow ? e(Box, { flexGrow: 1, marginLeft: 1, borderStyle: 'round', borderColor: 'gray', paddingX: 1 },
         e(Heatmap, { heatmap: state.heatmap })
