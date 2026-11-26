@@ -148,7 +148,7 @@ export function NimGuardApp({
     ) : null,
 
     // Recent logs
-    e(Box, { borderStyle: 'round', borderColor: 'gray', paddingX: 1 },
+    e(Box, { flexDirection: 'column', borderStyle: 'round', borderColor: 'gray', paddingX: 1 },
       e(Text, { bold: true }, 'Recent logs'),
       logLines.length === 0
         ? e(Text, { dimColor: true }, 'Waiting for activity...')
