@@ -4,7 +4,7 @@ import { execSync } from 'child_process';
 import { writeFileSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { NimGuardApp, formatDuration, formatCooldown, healthStatus } from './ink-dashboard.js';
+import { NimGuardApp, formatDuration, formatCooldown, healthStatus, percentile } from './ink-dashboard.js';
 
 const MAX_LOG_LINES = 10;
 const REFRESH_MS = 1000;
@@ -129,6 +129,10 @@ export class Dashboard {
     const heatmap = this.heatmap?.series?.() || [];
     const peak = heatmap.length > 0 ? Math.max(...heatmap) : 0;
     const total = heatmap.reduce((sum, count) => sum + count, 0);
+    const attempts = Number(metrics.attempts) || 0;
+    const completions = Number(metrics.completions) || 0;
+    const successPct = attempts > 0 ? `${Math.round((completions / attempts) * 100)}%` : '–';
+    const p95 = percentile(metrics.recentLatencyMs, 0.95);
 
     return [
       `NimGuard v${this.version}  rate-limit proxy for NVIDIA NIM`,
@@ -149,6 +153,7 @@ export class Dashboard {
       `429s ${metrics.status429 ?? 0}`,
       `retries ${metrics.retries ?? 0}`,
       `avg ${Math.round(metrics.averageLatencyMs ?? 0)}ms`,
+      `success ${successPct} · p95 ${p95 === null ? '–' : `${Math.round(p95)}ms`}`,
       `cooldown ${formatCooldown(scheduler.cooldownRemainingMs ?? 0)}`,
       `up ${formatDuration(this.now() - this.startedAt)}`,
       `persistence ${cfg.persistenceEnabled ? 'on' : 'off'}`,

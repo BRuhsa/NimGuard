@@ -33,6 +33,16 @@ export function sparkline(values) {
   }).join('');
 }
 
+/** p-th percentile of a numeric sample set (null when empty). */
+export function percentile(values, p) {
+  const samples = Array.isArray(values)
+    ? values.filter((v) => Number.isFinite(v)).slice().sort((a, b) => a - b)
+    : [];
+  if (samples.length === 0) return null;
+  const idx = Math.min(samples.length - 1, Math.max(0, Math.ceil(p * samples.length) - 1));
+  return samples[idx];
+}
+
 /**
  * Derive an at-a-glance health status from the current snapshot.
  * @param {object} s
@@ -153,10 +163,17 @@ function RecentRequests({ snapshot }) {
   const { stdout } = useStdout();
   const columns = stdout?.columns || 80;
   const metrics = snapshot.metrics || {};
-  // snapshot() serializes recentRequests as an array (newest first); slice to 8 rows.
-  const requests = Array.isArray(metrics?.recentRequests)
-    ? metrics.recentRequests.slice(0, 8)
-    : [];
+  // snapshot() serializes recentRequests as an array (newest first); show the
+  // newest 8 rows and aggregate all of them for the top-endpoints line.
+  const all = Array.isArray(metrics?.recentRequests) ? metrics.recentRequests : [];
+  const requests = all.slice(0, 8);
+  const pathCounts = new Map();
+  for (const r of all) pathCounts.set(r.path, (pathCounts.get(r.path) || 0) + 1);
+  const topLine = [...pathCounts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 3)
+    .map(([p, c]) => `${p} ×${c}`)
+    .join('  ');
   // Fixed cell widths; the path column absorbs whatever width remains so the
   // row fits the terminal (narrow terminals shrink the path column).
   const fixedWidth = 9 + 8 + 8 + 9 + 8;
@@ -185,6 +202,9 @@ function RecentRequests({ snapshot }) {
 
   return e(Box, { flexDirection: 'column', borderStyle: 'round', borderColor: 'gray', paddingX: 1 },
     e(Text, { bold: true }, 'Recent requests'),
+    all.length > 0
+      ? e(Text, { dimColor: true, wrap: 'truncate' }, `top ${topLine}`)
+      : null,
     requests.length === 0
       ? e(Text, { dimColor: true, marginTop: 1 }, 'No requests yet.')
       : e(Box, { flexDirection: 'column', marginTop: 1 }, header, ...rows)
@@ -256,6 +276,12 @@ export function NimGuardApp({
   // Rolling-window rate budget: slots used out of the target per window.
   const rateMax = Number(scheduler.targetRpm) || cfg.targetRpm || 0;
   const rateUsed = Math.max(0, rateMax - (scheduler.availableRateSlots ?? rateMax));
+  // Derived request stats from the metrics snapshot.
+  const attempts = Number(metrics.attempts) || 0;
+  const completions = Number(metrics.completions) || 0;
+  const successPct = attempts > 0 ? Math.round((completions / attempts) * 100) : null;
+  const p95 = percentile(metrics.recentLatencyMs, 0.95);
+  const clock = new Date().toTimeString().slice(0, 8);
 
   return e(Box, { flexDirection: 'column', width: '100%' },
     // Header banner: service identity, endpoints, and at-a-glance health
@@ -328,6 +354,17 @@ export function NimGuardApp({
           emphasis: metrics.status429 > 0,
         }),
         e(Metric, { label: 'Retries', value: String(metrics.retries || 0) }),
+        e(Metric, {
+          label: 'Success',
+          value: successPct === null ? '–' : `${successPct}%`,
+          color: successPct === null ? undefined : successPct >= 95 ? 'green' : successPct >= 80 ? 'yellow' : 'red',
+        }),
+        e(Metric, {
+          label: 'p95 latency',
+          value: p95 === null ? '–' : `${Math.round(p95)}ms`,
+          color: p95 === null ? undefined : p95 > 8000 ? 'red' : p95 > 4000 ? 'yellow' : undefined,
+        }),
+        e(Metric, { label: 'Total', value: String(attempts) }),
         e(Box, { flexDirection: 'row', alignItems: 'center' },
           e(Metric, {
             label: 'Avg latency',
@@ -367,6 +404,6 @@ export function NimGuardApp({
         : logLines.map((line, index) => e(Text, { key: `${index}-${line}`, wrap: 'truncate' }, line))
     ),
 
-    e(Text, { dimColor: true }, `q quit · ${isPaused ? 'paused' : 'live'} · c clear · h help · dashboard refreshes every second`)
+    e(Text, { dimColor: true }, `${clock} · ${columns} cols · q quit · ${isPaused ? 'paused · p resume' : 'live'} · c clear · r refresh · h help`)
   );
 }
