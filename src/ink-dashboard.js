@@ -64,7 +64,8 @@ export function NimGuardApp({
 }) {
   const { stdout } = useStdout();
   const { exit } = useApp();
-  const narrow = (stdout?.columns || 80) < 72;
+  const columns = stdout?.columns || 80;
+  const narrow = columns < 72;
 
   useInput((input, key) => {
     if (shouldQuitInput(input, key)) {
@@ -86,10 +87,11 @@ export function NimGuardApp({
   const queuePressure = (scheduler.queueDepth || 0) >= (cfg.maxQueued || 0) * 0.75;
 
   return e(Box, { flexDirection: 'column', width: '100%' },
-    e(Box, { borderStyle: 'round', borderColor: 'cyan', flexDirection: 'column', paddingX: 1 },
+    // Header banner: service identity and endpoints
+    e(Box, { borderStyle: 'round', borderColor: 'cyan', flexDirection: 'column', paddingX: 1, marginBottom: 1 },
       e(Text, { bold: true, color: 'cyan' }, `NimGuard v${version}`),
       e(Text, { dimColor: true }, 'Local rate-limit proxy for NVIDIA NIM'),
-      e(Box, { flexDirection: narrow ? 'column' : 'row' },
+      e(Box, { flexDirection: narrow ? 'column' : 'row', marginTop: 1 },
         e(Box, { flexGrow: 1, flexDirection: 'column' },
           e(Metric, { label: 'Endpoint', value: `${origin}/v1`, color: 'cyan', emphasis: true }),
           e(Metric, { label: 'Status', value: `${origin}/_/status` }),
@@ -108,7 +110,9 @@ export function NimGuardApp({
         )
       )
     ),
-    e(Box, { flexDirection: narrow ? 'column' : 'row', marginTop: 1 },
+
+    // Main body: live state + heatmap side by side (stacked on narrow)
+    e(Box, { flexDirection: narrow ? 'column' : 'row', marginBottom: 1 },
       e(Box, { flexDirection: 'column', flexGrow: 1, borderStyle: 'round', borderColor: 'gray', paddingX: 1 },
         e(Text, { bold: true }, 'Live state'),
         e(Metric, {
@@ -133,16 +137,24 @@ export function NimGuardApp({
         e(Metric, { label: 'Persistence', value: cfg.persistenceEnabled ? 'on' : 'off' }),
         e(Metric, { label: 'Uptime', value: formatDuration(Date.now() - startedAt) })
       ),
-      e(Box, { flexGrow: 2, marginLeft: narrow ? 0 : 1, marginTop: narrow ? 1 : 0 },
+      !narrow ? e(Box, { flexGrow: 1, marginLeft: 1, borderStyle: 'round', borderColor: 'gray', paddingX: 1 },
         e(Heatmap, { heatmap: state.heatmap })
-      )
+      ) : null
     ),
-    e(Box, { flexDirection: 'column', marginTop: 1, borderStyle: 'round', borderColor: 'gray', paddingX: 1 },
+
+    // Heatmap on its own row when narrow
+    narrow ? e(Box, { borderStyle: 'round', borderColor: 'gray', paddingX: 1 },
+      e(Heatmap, { heatmap: state.heatmap })
+    ) : null,
+
+    // Recent logs
+    e(Box, { borderStyle: 'round', borderColor: 'gray', paddingX: 1 },
       e(Text, { bold: true }, 'Recent logs'),
       logLines.length === 0
         ? e(Text, { dimColor: true }, 'Waiting for activity...')
         : logLines.map((line, index) => e(Text, { key: `${index}-${line}`, wrap: 'truncate' }, line))
     ),
+
     e(Text, { dimColor: true }, 'q quit · Ctrl+C quit · dashboard refreshes every second')
   );
 }
