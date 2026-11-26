@@ -107,7 +107,7 @@ function Heatmap({ heatmap }) {
   return e(Box, { flexDirection: 'column', borderStyle: 'round', borderColor: 'gray', paddingX: 1 },
     e(Text, { bold: true }, 'Requests / sec'),
     e(Box, null, ...cells),
-    e(Box, { flexDirection: 'row', justifyContent: 'spaceBetween', marginTop: 1 },
+    e(Box, { flexDirection: 'row', justifyContent: 'spaceBetween', marginTop: 1, width: '100%' },
       startMark,
       nowMark
     ),
@@ -141,7 +141,7 @@ function RecentRequests({ snapshot }) {
     e(Box, { width: 8 }, e(Text, { dimColor: true, bold: true }, 'Retries'))
   );
 
-  const rows = requests.map((r, index) => e(Box, { key: `rr-${index}`, flexDirection: 'row', marginBottom: 1 },
+  const rows = requests.map((r, index) => e(Box, { key: `rr-${index}`, flexDirection: 'row' },
     e(Box, { width: 9 }, e(Text, { dimColor: true }, fmtTime(r.t))),
     e(Box, { width: 8 }, e(Text, { dimColor: true }, r.method)),
     e(Box, { width: pathWidth }, e(Text, { wrap: 'truncate' }, r.path)),
@@ -150,11 +150,11 @@ function RecentRequests({ snapshot }) {
     e(Box, { width: 8 }, e(Text, { dimColor: true }, r.retries > 0 ? String(r.retries) : '–')))
   );
 
-  return e(Box, { borderStyle: 'round', borderColor: 'gray', paddingX: 1 },
+  return e(Box, { flexDirection: 'column', borderStyle: 'round', borderColor: 'gray', paddingX: 1 },
     e(Text, { bold: true }, 'Recent requests'),
     requests.length === 0
-      ? e(Text, { dimColor: true }, 'No requests yet.')
-      : e(Box, null, header, ...rows)
+      ? e(Text, { dimColor: true, marginTop: 1 }, 'No requests yet.')
+      : e(Box, { flexDirection: 'column', marginTop: 1 }, header, ...rows)
   );
 }
 
@@ -258,8 +258,10 @@ export function NimGuardApp({
       e(Text, { dimColor: true }, 'h / ?             Show / hide this help')
     ) : null,
 
-    // Main body: live state + heatmap side by side (stacked on narrow)
-    e(Box, { flexDirection: narrow ? 'column' : 'row', marginBottom: 1 },
+    // Main body: live state + heatmap side by side (stacked on narrow).
+    // alignItems flex-start keeps each panel hugging its content instead of
+    // stretching to the tallest sibling and sitting mostly empty.
+    e(Box, { flexDirection: narrow ? 'column' : 'row', marginBottom: 1, alignItems: 'flex-start' },
       e(Box, { flexDirection: 'column', flexGrow: 1, borderStyle: 'round', borderColor: 'gray', paddingX: 1 },
         e(Text, { bold: true }, 'Live state'),
         e(Metric, {
@@ -291,13 +293,15 @@ export function NimGuardApp({
           ? e(Text, { dimColor: true, color: 'gray' }, `Adaptive: ${adaptive.lastChangeReason}`)
           : null
       ),
-      !narrow ? e(Box, { flexGrow: 1, marginLeft: 1, borderStyle: 'round', borderColor: 'gray', paddingX: 1 },
+      // Heatmap carries its own border; the wrapper only handles layout, so
+      // the panel is not drawn with a nested double border.
+      !narrow ? e(Box, { flexGrow: 1, marginLeft: 1 },
         e(Heatmap, { heatmap: state.heatmap })
       ) : null
     ),
 
     // Heatmap on its own row when narrow
-    narrow ? e(Box, { borderStyle: 'round', borderColor: 'gray', paddingX: 1 },
+    narrow ? e(Box, { marginBottom: 1 },
       e(Heatmap, { heatmap: state.heatmap })
     ) : null,
 
