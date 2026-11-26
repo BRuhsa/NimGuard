@@ -185,4 +185,7 @@ export class RequestHeatmap {
   }
 }
 
-export const heatmap = new RequestHeatmap();
+// App-wide singleton. The window is 30 s so the dashboard's 30-cell graph is
+// fully populated (a 10 s window padded to 30 cells left two-thirds of the
+// graph permanently idle) and matches the "30-second window" label.
+export const heatmap = new RequestHeatmap({ windowSeconds: 30 });

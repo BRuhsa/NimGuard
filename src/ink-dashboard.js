@@ -86,7 +86,10 @@ function Heatmap({ heatmap }) {
   const { stdout } = useStdout();
   const columns = stdout?.columns || 80;
   const series = typeof heatmap?.series === 'function' ? heatmap.series() : [];
-  const displayLength = 30;
+  // Show the whole window (one cell per second), capped so the row fits the
+  // terminal on narrow screens.
+  const windowSeconds = Math.max(1, Math.floor(heatmap?.windowSeconds || series.length || 30));
+  const displayLength = Math.max(10, Math.min(windowSeconds, columns - 12));
   const padded = [
     ...new Array(Math.max(0, displayLength - series.length)).fill(0),
     ...series.slice(-displayLength),
@@ -103,7 +106,7 @@ function Heatmap({ heatmap }) {
   const total = series.reduce((sum, count) => sum + count, 0);
   // Time axis: mark the oldest and newest cell so the graph is anchored.
   const nowMark = columns > 60 ? e(Text, { dimColor: true }, 'now') : null;
-  const startMark = columns > 60 ? e(Text, { dimColor: true }, '−30s') : null;
+  const startMark = columns > 60 ? e(Text, { dimColor: true }, `−${displayLength}s`) : null;
   return e(Box, { flexDirection: 'column', borderStyle: 'round', borderColor: 'gray', paddingX: 1 },
     e(Text, { bold: true }, 'Requests / sec'),
     e(Box, null, ...cells),
@@ -111,8 +114,18 @@ function Heatmap({ heatmap }) {
       startMark,
       nowMark
     ),
-    e(Text, { dimColor: true }, `${total} total · ${peak} peak/s · 30-second window`),
-    e(Text, { dimColor: true }, 'idle ░  1-2 █  3-4 █  5+ █')
+    e(Text, { dimColor: true }, `${total} total · ${peak} peak/s · ${displayLength}-second window`),
+    // Colored legend swatches matching the graph intensities.
+    e(Box, { flexDirection: 'row' },
+      e(Text, { dimColor: true }, 'idle '),
+      e(Text, { dimColor: true }, '░'),
+      e(Text, { dimColor: true }, '  1-2 '),
+      e(Text, { color: 'green' }, '█'),
+      e(Text, { dimColor: true }, '  3-4 '),
+      e(Text, { color: 'yellow' }, '█'),
+      e(Text, { dimColor: true }, '  5+ '),
+      e(Text, { color: 'red' }, '█')
+    )
   );
 }
 
