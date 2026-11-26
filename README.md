@@ -85,7 +85,7 @@ NimGuard normalizes the path before forwarding.
 - Adaptive rate reduction and gradual recovery
 - Streaming and non-streaming responses
 - Live status endpoint and pinned terminal dashboard
-- Interactive Ink terminal dashboard with bounded logs and keyboard exit
+- Interactive Ink terminal dashboard: health banner, live counters, color-coded metrics, latency sparkline, request heatmap with time axis, recent-requests table, bounded logs, and keyboard controls
 - Optional state persistence across restarts
 - Localhost binding by default
 
@@ -157,6 +157,28 @@ curl http://127.0.0.1:8765/_/status
 ```
 
 The response includes configuration, scheduler state, adaptive rate state, queue depth, cooldown status, and metrics.
+
+## Terminal dashboard
+
+When run on an interactive terminal, NimGuard shows a pinned Ink dashboard with:
+
+- **Health banner** — service identity, endpoints, and an at-a-glance HEALTHY / DEGRADED / UNHEALTHY badge (based on 429s, cooldown, latency, and queue pressure)
+- **Live state** — queued, 429s, retries, color-coded average latency with a sparkline, cooldown, persistence, uptime, and the adaptive rate-change reason
+- **Request heatmap** — 30-second requests-per-second activity graph (idle ░ → green → yellow → red) with a −30s … now time axis
+- **Recent requests** — per-request table with time, method, path, color-coded status, latency, and retry count
+- **Recent logs** — bounded scrolling log lines above the pinned panel
+
+Keyboard controls while the dashboard is open:
+
+| Key | Action |
+|-----|--------|
+| `q`, `Esc`, `Ctrl+C` | Quit |
+| `p` | Pause / resume auto-refresh |
+| `c` | Clear recent logs |
+| `r` | Refresh now |
+| `h`, `?` | Show / hide this help |
+
+The dashboard refreshes every second. On non-TTY output (piped or redirected) NimGuard emits JSON Lines logs instead; the plain-text export includes a `Health:` summary line.
 
 ## Persistence
 
