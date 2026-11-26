@@ -64,6 +64,7 @@ class RequestRun {
     this.released = false;
     this.clientGone = null;
     this.onClientClose = null;
+    this.retries = 0;
   }
 
   /** Latency so far, measured from arrival (queue wait included). */
@@ -225,10 +226,12 @@ async function pipeline(run) {
           ...errorEnvelope('Request body too large.', { type: 'server_error', code: 'request_body_too_large' }),
         });
       }
+      metrics.recordRequest({ path, method: run.method, status: 413, latencyMs: 0, retries: 0 });
       return;
     }
     log.warn({ event: 'client_body_error', path, error: err.message });
     run.settle('abandoned');
+    metrics.recordRequest({ path, method: run.method, status: 0, latencyMs: run.latencyMs, retries: run.retries });
     return;
   }
 
@@ -237,6 +240,7 @@ async function pipeline(run) {
   if (req.readableAborted || res.destroyed) {
     log.info({ event: 'client_disconnected', path, phase: 'request_body' });
     run.settle('abandoned');
+    metrics.recordRequest({ path, method: run.method, status: 0, latencyMs: run.latencyMs, retries: run.retries });
     return;
   }
 
@@ -252,6 +256,7 @@ async function pipeline(run) {
     // request the client code refused). Return a JSON error body: an empty
     // 502 leaves clients with nothing to report.
     run.settle('failed');
+    metrics.recordRequest({ path, method: run.method, status: 0, latencyMs: run.latencyMs, retries: run.retries });
     log.warn({
       event: 'upstream_unavailable',
       path,
@@ -275,6 +280,7 @@ async function pipeline(run) {
 
   if (statusCode >= 400) {
     run.settle('failed');
+    metrics.recordRequest({ path, method: run.method, status: statusCode, latencyMs: run.latencyMs, retries: run.retries });
     log.warn({
       event: 'upstream_error',
       path,
@@ -283,6 +289,7 @@ async function pipeline(run) {
     });
   } else {
     run.settle('completed');
+    metrics.recordRequest({ path, method: run.method, status: statusCode, latencyMs: run.latencyMs, retries: run.retries });
     log.info({
       event: 'upstream_success',
       path,
@@ -437,6 +444,7 @@ async function dispatch(run, requestBody) {
     if (run.clientDisconnected) {
       log.info({ event: 'client_disconnected', path, phase: 'retry' });
       run.settle('abandoned');
+      run.retries = attempt;
       return { aborted: true };
     }
 
@@ -477,6 +485,7 @@ async function dispatch(run, requestBody) {
           // adaptive control reacts to the final response, then forward it.
           adaptive.onThrottle();
           adaptive.applyTo(scheduler);
+          run.retries = attempt;
           return { response: upstreamResponse };
         }
 
@@ -521,6 +530,7 @@ async function dispatch(run, requestBody) {
         adaptive.onThrottle();
         adaptive.applyTo(scheduler);
       }
+      run.retries = attempt;
       return { response: upstreamResponse };
     } catch (err) {
       error = err;
@@ -566,6 +576,7 @@ async function dispatch(run, requestBody) {
     }
   }
 
+  run.retries = attempt;
   return { error };
 }
 

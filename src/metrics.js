@@ -16,6 +16,8 @@ export class Metrics {
     this.abandoned = 0;
     this.latencyMs = []; // rolling sample
     this.maxLatencySamples = 200;
+    this.recentRequestLog = []; // most recent settled requests
+    this.maxRequestSamples = 50;
     this.startTime = Date.now();
   }
 
@@ -90,6 +92,38 @@ export class Metrics {
     return this.latencyMs.slice(-count);
   }
 
+  /**
+   * Record one settled request for the recent-requests view.
+   * @param {object} opts
+   * @param {string} opts.path - request path
+   * @param {string} [opts.method] - HTTP method
+   * @param {number} [opts.status] - final HTTP status code (0 when none)
+   * @param {number} [opts.latencyMs] - end-to-end latency in ms
+   * @param {number} [opts.retries] - number of retries performed
+   */
+  recordRequest({ path, method, status, latencyMs, retries }) {
+    try {
+      this.recentRequestLog.push({
+        t: Date.now(),
+        path: String(path ?? ''),
+        method: method ? String(method).toUpperCase() : '–',
+        status: Number.isFinite(status) ? status : 0,
+        latencyMs: Number.isFinite(latencyMs) ? Math.round(latencyMs) : 0,
+        retries: Math.max(0, Math.floor(retries ?? 0)),
+      });
+      if (this.recentRequestLog.length > this.maxRequestSamples) {
+        this.recentRequestLog = this.recentRequestLog.slice(-this.maxRequestSamples);
+      }
+    } catch (_) {
+      // Metrics recording must never crash a request; degrade silently.
+    }
+  }
+
+  /** Most recent settled requests, newest first. */
+  recentRequests(count = 10) {
+    return this.recentRequestLog.slice().reverse().slice(0, count);
+  }
+
   uptimeMs() {
     return Date.now() - this.startTime;
   }
@@ -105,6 +139,7 @@ export class Metrics {
       abandoned: this.abandoned,
       averageLatencyMs: this.averageLatencyMs(),
       recentLatencyMs: this.recentLatencyMs(),
+      recentRequests: this.recentRequests(),
       uptimeMs: this.uptimeMs(),
     };
   }
