@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Box, Text, useApp, useInput, useStdout } from 'ink';
 
 const e = React.createElement;
@@ -160,17 +160,43 @@ export function NimGuardApp({
   version,
   startedAt,
   logLines,
+  paused = false,
   onQuit,
+  onTogglePause,
+  onClearLogs,
+  onRefresh,
 }) {
   const { stdout } = useStdout();
   const { exit } = useApp();
   const columns = stdout?.columns || 80;
   const narrow = columns < 72;
+  const [isPaused, setPaused] = useState(paused);
+  const [showHelp, setShowHelp] = useState(false);
 
   useInput((input, key) => {
     if (shouldQuitInput(input, key)) {
       if (typeof onQuit === 'function') onQuit();
       exit();
+      return;
+    }
+    const ch = (input || '').toLowerCase();
+    if (ch === 'p' && typeof onTogglePause === 'function') {
+      const np = !isPaused;
+      setPaused(np);
+      onTogglePause();
+      return;
+    }
+    if (ch === 'c' && typeof onClearLogs === 'function') {
+      onClearLogs();
+      return;
+    }
+    if (ch === 'r' && typeof onRefresh === 'function') {
+      onRefresh();
+      return;
+    }
+    if ((ch === 'h' || ch === '?') && !key.ctrl) {
+      setShowHelp(!showHelp);
+      return;
     }
   });
 
@@ -215,6 +241,19 @@ export function NimGuardApp({
         )
       )
     ),
+
+    // Help overlay
+    showHelp ? e(Box, {
+      borderStyle: 'round', borderColor: 'cyan', paddingX: 1, paddingY: 1,
+      marginBottom: 1, backgroundColor: 'black',
+    },
+      e(Text, { bold: true, color: 'cyan' }, 'Key bindings'),
+      e(Text, { dimColor: true }, 'q / Esc / Ctrl+C   Quit'),
+      e(Text, { dimColor: true }, 'p                 Pause / resume auto-refresh'),
+      e(Text, { dimColor: true }, 'c                 Clear recent logs'),
+      e(Text, { dimColor: true }, 'r                 Refresh now'),
+      e(Text, { dimColor: true }, 'h / ?             Show / hide this help')
+    ) : null,
 
     // Main body: live state + heatmap side by side (stacked on narrow)
     e(Box, { flexDirection: narrow ? 'column' : 'row', marginBottom: 1 },
@@ -270,6 +309,6 @@ export function NimGuardApp({
         : logLines.map((line, index) => e(Text, { key: `${index}-${line}`, wrap: 'truncate' }, line))
     ),
 
-    e(Text, { dimColor: true }, 'q quit · Ctrl+C quit · dashboard refreshes every second')
+    e(Text, { dimColor: true }, `q quit · ${isPaused ? 'paused' : 'live'} · c clear · h help · dashboard refreshes every second`)
   );
 }
