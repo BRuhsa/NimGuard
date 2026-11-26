@@ -5,6 +5,12 @@ import { NimGuardApp, formatDuration, formatCooldown } from './ink-dashboard.js'
 const MAX_LOG_LINES = 10;
 const REFRESH_MS = 1000;
 
+// ANSI escape sequences for terminal control.
+const CLEAR_SCREEN = '\u001b[2J';
+const CURSOR_HOME = '\u001b[H';
+const HIDE_CURSOR = '\u001b[?25l';
+const SHOW_CURSOR = '\u001b[?25h';
+
 export function fitLine(text, width) {
   const value = String(text == null ? '' : text);
   return value.length <= width ? value : value.slice(0, Math.max(0, width));
@@ -102,8 +108,23 @@ export class Dashboard {
   }
 
   draw() {
-    if (!this.instance) return;
-    this.instance.rerender(this._element());
+    if (!this.running) return;
+    // Clear the screen and home the cursor before every redraw. This guarantees
+    // output never stacks or nests on terminals that don't interpret ANSI
+    // cursor-movement codes (e.g. Windows PowerShell 5.1 without VT100).
+    // Re-mounting the Ink instance on each draw avoids Ink's cursor-tracking
+    // drift that would otherwise occur after an external screen clear.
+    this.output.write(CLEAR_SCREEN + CURSOR_HOME);
+    if (this.instance) {
+      this.instance.unmount();
+    }
+    this.instance = render(this._element(), {
+      stdout: this.output,
+      stdin: process.stdin,
+      stderr: process.stderr,
+      exitOnCtrlC: false,
+      patchConsole: false,
+    });
   }
 
   log(line) {
@@ -115,6 +136,12 @@ export class Dashboard {
   start() {
     if (this.running) return;
     this.running = true;
+
+    // Hide the cursor while the dashboard is active.
+    this.output.write(HIDE_CURSOR);
+
+    // Clear any pre-existing output before the first render.
+    this.output.write(CLEAR_SCREEN + CURSOR_HOME);
     this.instance = render(this._element(), {
       stdout: this.output,
       stdin: process.stdin,
@@ -136,6 +163,8 @@ export class Dashboard {
       this.instance = null;
     }
     this.running = false;
+    // Restore cursor and clear the dashboard area on exit.
+    this.output.write(SHOW_CURSOR + CLEAR_SCREEN + CURSOR_HOME);
   }
 
   _erase() {
