@@ -116,6 +116,45 @@ function Heatmap({ heatmap }) {
   );
 }
 
+function RecentRequests({ snapshot }) {
+  const { stdout } = useStdout();
+  const columns = stdout?.columns || 80;
+  const metrics = snapshot.metrics || {};
+  const requests = metrics.recentRequests ? metrics.recentRequests(8) : [];
+  // Fixed cell widths; the path column absorbs whatever width remains so the
+  // row fits the terminal (narrow terminals shrink the path column).
+  const fixedWidth = 9 + 8 + 8 + 9 + 8;
+  const pathWidth = Math.max(16, columns - fixedWidth - 4);
+  const statusColor = (status) =>
+    status >= 500 ? 'red' : status >= 400 ? 'yellow' : status === 0 ? 'gray' : 'green';
+  const fmtTime = (t) => new Date(t).toTimeString().slice(0, 8);
+
+  const header = e(Box, { flexDirection: 'row', marginBottom: 1 },
+    e(Box, { width: 9 }, e(Text, { dimColor: true, bold: true }, 'Time')),
+    e(Box, { width: 8 }, e(Text, { dimColor: true, bold: true }, 'Method')),
+    e(Box, { width: pathWidth }, e(Text, { dimColor: true, bold: true }, 'Path')),
+    e(Box, { width: 8 }, e(Text, { dimColor: true, bold: true }, 'Status')),
+    e(Box, { width: 9 }, e(Text, { dimColor: true, bold: true }, 'Latency')),
+    e(Box, { width: 8 }, e(Text, { dimColor: true, bold: true }, 'Retries'))
+  );
+
+  const rows = requests.map((r, index) => e(Box, { key: `rr-${index}`, flexDirection: 'row', marginBottom: 1 },
+    e(Box, { width: 9 }, e(Text, { dimColor: true }, fmtTime(r.t))),
+    e(Box, { width: 8 }, e(Text, { dimColor: true }, r.method)),
+    e(Box, { width: pathWidth }, e(Text, { wrap: 'truncate' }, r.path)),
+    e(Box, { width: 8 }, e(Text, { color: statusColor(r.status), bold: true }, String(r.status))),
+    e(Box, { width: 9 }, e(Text, { dimColor: true }, `${r.latencyMs}ms`)),
+    e(Box, { width: 8 }, e(Text, { dimColor: true }, r.retries > 0 ? String(r.retries) : '–')))
+  );
+
+  return e(Box, { borderStyle: 'round', borderColor: 'gray', paddingX: 1 },
+    e(Text, { bold: true }, 'Recent requests'),
+    requests.length === 0
+      ? e(Text, { dimColor: true }, 'No requests yet.')
+      : e(Box, null, header, ...rows)
+  );
+}
+
 export function NimGuardApp({
   getSnapshot,
   version,
@@ -219,6 +258,9 @@ export function NimGuardApp({
     narrow ? e(Box, { borderStyle: 'round', borderColor: 'gray', paddingX: 1 },
       e(Heatmap, { heatmap: state.heatmap })
     ) : null,
+
+    // Recent requests table
+    e(RecentRequests, { snapshot: state }),
 
     // Recent logs
     e(Box, { flexDirection: 'column', borderStyle: 'round', borderColor: 'gray', paddingX: 1 },
