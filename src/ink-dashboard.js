@@ -120,7 +120,10 @@ function RecentRequests({ snapshot }) {
   const { stdout } = useStdout();
   const columns = stdout?.columns || 80;
   const metrics = snapshot.metrics || {};
-  const requests = metrics.recentRequests ? metrics.recentRequests(8) : [];
+  // snapshot() serializes recentRequests as an array (newest first); slice to 8 rows.
+  const requests = Array.isArray(metrics?.recentRequests)
+    ? metrics.recentRequests.slice(0, 8)
+    : [];
   // Fixed cell widths; the path column absorbs whatever width remains so the
   // row fits the terminal (narrow terminals shrink the path column).
   const fixedWidth = 9 + 8 + 8 + 9 + 8;
