@@ -58,10 +58,34 @@ export function healthStatus({
   return { label: 'HEALTHY', color: 'green' };
 }
 
+// Fixed-width label column so metric values align vertically like a table.
+const LABEL_WIDTH = 13;
+
 function Metric({ label, value, color, emphasis = false }) {
-  return e(Box, null,
-    e(Text, { dimColor: true }, `${label} `),
-    e(Text, { bold: emphasis, color }, value)
+  return e(Box, { flexDirection: 'row' },
+    e(Box, { width: LABEL_WIDTH }, e(Text, { dimColor: true }, label)),
+    e(Text, { bold: emphasis, color }, String(value))
+  );
+}
+
+// Progress bar: filled blocks colored by pressure (green → yellow → red).
+function Bar({ used, max, width = 16 }) {
+  const ratio = max > 0 ? Math.max(0, Math.min(1, used / max)) : 0;
+  const filled = Math.round(ratio * width);
+  const color = ratio >= 1 ? 'red' : ratio >= 0.75 ? 'yellow' : 'green';
+  return e(Box, { flexDirection: 'row' },
+    e(Text, { color }, '█'.repeat(filled)),
+    e(Text, { dimColor: true }, '░'.repeat(Math.max(0, width - filled)))
+  );
+}
+
+function BarMetric({ label, used, max, width = 16 }) {
+  const u = Math.max(0, Math.floor(Number(used) || 0));
+  const m = Math.max(0, Math.floor(Number(max) || 0));
+  return e(Box, { flexDirection: 'row', alignItems: 'center' },
+    e(Box, { width: LABEL_WIDTH }, e(Text, { dimColor: true }, label)),
+    e(Bar, { used: u, max: m, width }),
+    e(Text, { dimColor: true }, ` ${u}/${m}`)
   );
 }
 
@@ -69,16 +93,7 @@ export function shouldQuitInput(input, key = {}) {
   return Boolean(input === 'q' || input === 'Q' || key.escape || (key.ctrl && input === 'c'));
 }
 
-function HealthBadge({ snapshot }) {
-  const metrics = snapshot.metrics || {};
-  const scheduler = snapshot.scheduler || {};
-  const health = healthStatus({
-    status429: metrics.status429,
-    inCooldown: scheduler.inCooldown,
-    averageLatencyMs: metrics.averageLatencyMs,
-    queueDepth: scheduler.queueDepth,
-    maxQueued: snapshot.config?.maxQueued,
-  });
+function HealthBadge({ health }) {
   return e(Text, { bold: true, color: health.color }, `● ${health.label}`);
 }
 
@@ -110,8 +125,13 @@ function Heatmap({ heatmap }) {
   return e(Box, { flexDirection: 'column', borderStyle: 'round', borderColor: 'gray', paddingX: 1 },
     e(Text, { bold: true }, 'Requests / sec'),
     e(Box, null, ...cells),
-    e(Box, { flexDirection: 'row', justifyContent: 'spaceBetween', marginTop: 1, width: '100%' },
+    // Numeric width matching the cell row (one char per second) with a
+    // flexGrow spacer, so the marks anchor exactly to the graph's left/right
+    // edges. (justifyContent: 'spaceBetween' is not honored by this
+    // Ink/Yoga build, which jammed the labels into "−30snow".)
+    e(Box, { flexDirection: 'row', marginTop: 1, width: displayLength },
       startMark,
+      e(Box, { flexGrow: 1 }),
       nowMark
     ),
     e(Text, { dimColor: true }, `${total} total · ${peak} peak/s · ${displayLength}-second window`),
@@ -226,17 +246,29 @@ export function NimGuardApp({
   const origin = `http://${host}:${cfg.listenPort}`;
   const cooldown = formatCooldown(scheduler.cooldownRemainingMs || 0);
   const effectiveRpm = adaptive.effectiveRpm ?? cfg.targetRpm;
-  const queuePressure = (scheduler.queueDepth || 0) >= (cfg.maxQueued || 0) * 0.75;
+  const health = healthStatus({
+    status429: metrics.status429,
+    inCooldown: scheduler.inCooldown,
+    averageLatencyMs: metrics.averageLatencyMs,
+    queueDepth: scheduler.queueDepth,
+    maxQueued: cfg.maxQueued,
+  });
+  // Rolling-window rate budget: slots used out of the target per window.
+  const rateMax = Number(scheduler.targetRpm) || cfg.targetRpm || 0;
+  const rateUsed = Math.max(0, rateMax - (scheduler.availableRateSlots ?? rateMax));
 
   return e(Box, { flexDirection: 'column', width: '100%' },
     // Header banner: service identity, endpoints, and at-a-glance health
     e(Box, { borderStyle: 'round', borderColor: 'cyan', flexDirection: 'column', paddingX: 1, marginBottom: 1 },
-      e(Box, { flexDirection: 'row', justifyContent: 'spaceBetween', alignItems: 'center' },
+      e(Box, { flexDirection: 'row', alignItems: 'center' },
         e(Box, { flexDirection: 'column' },
           e(Text, { bold: true, color: 'cyan' }, `NimGuard v${version}`),
           e(Text, { dimColor: true }, 'Local rate-limit proxy for NVIDIA NIM')
         ),
-        e(HealthBadge, { snapshot: state })
+        // flexGrow spacer pushes the badge to the right edge (justifyContent
+        // spaceBetween is not honored by this Ink/Yoga build).
+        e(Box, { flexGrow: 1 }),
+        e(HealthBadge, { health })
       ),
       e(Box, { flexDirection: narrow ? 'column' : 'row', marginTop: 1 },
         e(Box, { flexGrow: 1, flexDirection: 'column' },
@@ -252,8 +284,7 @@ export function NimGuardApp({
             color: effectiveRpm < cfg.targetRpm ? 'yellow' : 'green',
             emphasis: true,
           }),
-          e(Metric, { label: 'Ceiling', value: `${cfg.effectiveRpmCeiling ?? cfg.assumedRpmCeiling ?? '–'} RPM` }),
-          e(Metric, { label: 'Concurrency', value: `${scheduler.inFlight || 0} / ${cfg.maxInFlight ?? '–'}` })
+          e(Metric, { label: 'Ceiling', value: `${cfg.effectiveRpmCeiling ?? cfg.assumedRpmCeiling ?? '–'} RPM` })
         )
       )
     ),
@@ -275,13 +306,20 @@ export function NimGuardApp({
     // alignItems flex-start keeps each panel hugging its content instead of
     // stretching to the tallest sibling and sitting mostly empty.
     e(Box, { flexDirection: narrow ? 'column' : 'row', marginBottom: 1, alignItems: 'flex-start' },
-      e(Box, { flexDirection: 'column', flexGrow: 1, borderStyle: 'round', borderColor: 'gray', paddingX: 1 },
-        e(Text, { bold: true }, 'Live state'),
-        e(Metric, {
-          label: 'Queued',
-          value: String(scheduler.queueDepth || 0),
-          color: queuePressure ? 'yellow' : undefined,
-          emphasis: queuePressure,
+      // Border and title follow the health status so pressure is visible at
+      // a glance from across the terminal.
+      e(Box, { flexDirection: 'column', flexGrow: 1, borderStyle: 'round', borderColor: health.color, paddingX: 1 },
+        e(Text, { bold: true, color: health.color }, 'Live state'),
+        e(BarMetric, { label: 'Rate window', used: rateUsed, max: rateMax }),
+        e(BarMetric, {
+          label: 'In flight',
+          used: scheduler.inFlight || 0,
+          max: scheduler.maxInFlight ?? cfg.maxInFlight ?? 0,
+        }),
+        e(BarMetric, {
+          label: 'Queue',
+          used: scheduler.queueDepth || 0,
+          max: scheduler.maxQueued ?? cfg.maxQueued ?? 0,
         }),
         e(Metric, {
           label: '429s',
