@@ -1,5 +1,9 @@
 import React from 'react';
 import { render } from 'ink';
+import { execSync } from 'child_process';
+import { writeFileSync, unlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { NimGuardApp, formatDuration, formatCooldown } from './ink-dashboard.js';
 
 const MAX_LOG_LINES = 10;
@@ -17,6 +21,43 @@ export function fitLine(text, width) {
 }
 
 export { formatDuration, formatCooldown };
+
+/**
+ * Enable VT100 virtual terminal processing on Windows consoles so ANSI
+ * cursor-movement and color codes are interpreted instead of printed literally.
+ * Writes a small PowerShell script to a temp file (avoids shell quoting issues)
+ * and calls the Windows Console API to set ENABLE_VIRTUAL_TERMINAL_PROCESSING.
+ * Best-effort; safe to call on non-Windows or if the call fails.
+ */
+function enableVT100() {
+  if (process.platform !== 'win32') return;
+  try {
+    const script = join(tmpdir(), 'nimguard-enable-vt100.ps1');
+    const ps = `Add-Type -Name P -MemberDef @'
+[DllImport("kernel32.dll")]
+public static extern IntPtr GetStdHandle(int n);
+[DllImport("kernel32.dll")]
+public static extern bool GetConsoleMode(IntPtr h, out uint m);
+[DllImport("kernel32.dll")]
+public static extern bool SetConsoleMode(IntPtr h, uint m);
+public static void Main(){
+    var h = GetStdHandle(-11);
+    uint m = 0;
+    GetConsoleMode(h, out m);
+    SetConsoleMode(h, m | 4);
+}
+'@
+[P]::Main()
+`;
+    writeFileSync(script, ps);
+    execSync(`powershell -NoProfile -ExecutionPolicy Bypass -File "${script}"`, {
+      stdio: 'ignore'
+    });
+    unlinkSync(script);
+  } catch (_) {
+    // VT100 enablement is best-effort; the dashboard degrades gracefully.
+  }
+}
 
 export class Dashboard {
   constructor({
@@ -109,22 +150,7 @@ export class Dashboard {
 
   draw() {
     if (!this.running) return;
-    // Clear the screen and home the cursor before every redraw. This guarantees
-    // output never stacks or nests on terminals that don't interpret ANSI
-    // cursor-movement codes (e.g. Windows PowerShell 5.1 without VT100).
-    // Re-mounting the Ink instance on each draw avoids Ink's cursor-tracking
-    // drift that would otherwise occur after an external screen clear.
-    this.output.write(CLEAR_SCREEN + CURSOR_HOME);
-    if (this.instance) {
-      this.instance.unmount();
-    }
-    this.instance = render(this._element(), {
-      stdout: this.output,
-      stdin: process.stdin,
-      stderr: process.stderr,
-      exitOnCtrlC: false,
-      patchConsole: false,
-    });
+    this.instance.rerender(this._element());
   }
 
   log(line) {
@@ -137,11 +163,16 @@ export class Dashboard {
     if (this.running) return;
     this.running = true;
 
+    // Enable VT100 so Ink's ANSI cursor-movement and color codes work on
+    // Windows consoles (e.g. PowerShell 5.1) that don't enable it by default.
+    enableVT100();
+
     // Hide the cursor while the dashboard is active.
     this.output.write(HIDE_CURSOR);
 
     // Clear any pre-existing output before the first render.
     this.output.write(CLEAR_SCREEN + CURSOR_HOME);
+
     this.instance = render(this._element(), {
       stdout: this.output,
       stdin: process.stdin,
