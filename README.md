@@ -85,7 +85,7 @@ NimGuard normalizes the path before forwarding.
 - Adaptive rate reduction and gradual recovery
 - Streaming and non-streaming responses
 - Live status endpoint and pinned terminal dashboard
-- Responsive Ink terminal dashboard with live rate/capacity summaries, request activity, recent logs, and keyboard exit
+- Interactive Ink terminal dashboard with bounded logs and keyboard exit
 - Optional state persistence across restarts
 - Localhost binding by default
 
