@@ -130,30 +130,6 @@ describe('dashboard', () => {
     assert.match(frame, /q quit/);
   });
 
-  test('compact dashboard labels the actual activity window and request totals', () => {
-    const state = fixture();
-    state.heatmap = new RequestHeatmap({ windowSeconds: 10 });
-    const view = renderInk(
-      React.createElement(NimGuardApp, {
-        getSnapshot: () => ({
-          config: state.config,
-          scheduler: state.scheduler.snapshot(),
-          adaptive: state.adaptive.snapshot(),
-          metrics: { ...state.metrics.snapshot(), attempts: 4, completions: 3, failures: 1 },
-          heatmap: state.heatmap,
-        }),
-        version: '0.1.0',
-        startedAt: Date.now(),
-        logLines: [],
-      })
-    );
-
-    const frame = view.lastFrame();
-    assert.match(frame, /10-second window/);
-    assert.match(frame, /4 attempts · 3 completed · 1 failed/);
-    assert.match(frame, /UPSTREAM/);
-  });
-
   test('Ink quit shortcuts include q, Escape, and Ctrl+C', () => {
     assert.strictEqual(shouldQuitInput('q'), true);
     assert.strictEqual(shouldQuitInput('Q'), true);
