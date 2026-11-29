@@ -70,6 +70,12 @@ export function healthStatus({
 
 // Fixed-width label column so metric values align vertically like a table.
 const LABEL_WIDTH = 13;
+const BAR_WIDTH = 12;
+
+/** Full-width dim horizontal rule used as a section divider. */
+function Divider({ columns }) {
+  return e(Text, { dimColor: true }, '─'.repeat(Math.max(0, Math.floor(columns))));
+}
 
 function Metric({ label, value, color, emphasis = false }) {
   return e(Box, { flexDirection: 'row' },
@@ -79,7 +85,7 @@ function Metric({ label, value, color, emphasis = false }) {
 }
 
 // Progress bar: filled blocks colored by pressure (green → yellow → red).
-function Bar({ used, max, width = 16 }) {
+function Bar({ used, max, width = BAR_WIDTH }) {
   const ratio = max > 0 ? Math.max(0, Math.min(1, used / max)) : 0;
   const filled = Math.round(ratio * width);
   const color = ratio >= 1 ? 'red' : ratio >= 0.75 ? 'yellow' : 'green';
@@ -89,13 +95,13 @@ function Bar({ used, max, width = 16 }) {
   );
 }
 
-function BarMetric({ label, used, max, width = 16 }) {
+function BarMetric({ label, used, max, suffix = '', width = BAR_WIDTH }) {
   const u = Math.max(0, Math.floor(Number(used) || 0));
   const m = Math.max(0, Math.floor(Number(max) || 0));
   return e(Box, { flexDirection: 'row', alignItems: 'center' },
     e(Box, { width: LABEL_WIDTH }, e(Text, { dimColor: true }, label)),
     e(Bar, { used: u, max: m, width }),
-    e(Text, { dimColor: true }, ` ${u}/${m}`)
+    e(Text, { dimColor: true }, ` ${u}/${m}${suffix}`)
   );
 }
 
@@ -107,14 +113,73 @@ function HealthBadge({ health }) {
   return e(Text, { bold: true, color: health.color }, `● ${health.label}`);
 }
 
-function Heatmap({ heatmap }) {
+function Header({ version, origin, cfg, health, rate, rateColor, ceiling, uptime, paused, narrow }) {
+  return e(Box, { borderStyle: 'double', borderColor: 'cyan', flexDirection: 'column', paddingX: 1 },
+    e(Box, { flexDirection: 'row', alignItems: 'center' },
+      e(Box, { flexDirection: 'column' },
+        e(Text, { bold: true, color: 'cyan' }, `NimGuard v${version}`),
+        e(Text, { dimColor: true }, 'Local rate-limit proxy for NVIDIA NIM')
+      ),
+      // flexGrow spacer pushes the badge to the right edge (justifyContent
+      // spaceBetween is not honored by this Ink/Yoga build).
+      e(Box, { flexGrow: 1 }),
+      paused ? e(Text, { bold: true, color: 'yellow' }, '⏸ PAUSED  ') : null,
+      e(HealthBadge, { health }),
+      e(Text, { dimColor: true }, `   up ${uptime}`)
+    ),
+    e(Box, { flexDirection: narrow ? 'column' : 'row', marginTop: 1 },
+      e(Box, { flexDirection: 'column', flexGrow: 1 },
+        e(Metric, { label: 'Endpoint', value: `${origin}/v1`, color: 'cyan', emphasis: true }),
+        e(Metric, { label: 'Status', value: `${origin}/_/status` }),
+        e(Metric, { label: 'Upstream', value: cfg.baseUrl || '' })
+      ),
+      !narrow ? e(Text, null, ' ') : null,
+      e(Box, { flexDirection: 'column' },
+        e(Metric, { label: 'Rate', value: rate, color: rateColor, emphasis: true }),
+        e(Metric, { label: 'Ceiling', value: `${ceiling} RPM` })
+      )
+    )
+  );
+}
+
+// At-a-glance strip: pressure bars and key ratios with explicit units.
+// A definite numeric width is required so the flexGrow spacers distribute
+// free space (a shrink-wrapped parent leaves them zero width).
+function StatStrip({ columns, rateUsed, rateMax, inFlight, maxInFlight, queueDepth, maxQueued, successPct, p95 }) {
+  const successColor = successPct === null ? undefined : successPct >= 95 ? 'green' : successPct >= 80 ? 'yellow' : 'red';
+  const p95Color = p95 === null ? undefined : p95 > 8000 ? 'red' : p95 > 4000 ? 'yellow' : undefined;
+  return e(Box, { flexDirection: 'column', width: columns },
+    e(Box, { flexDirection: 'row' },
+      e(BarMetric, { label: 'Rate', used: rateUsed, max: rateMax, suffix: ' RPM' }),
+      e(Box, { flexGrow: 1 }),
+      e(BarMetric, { label: 'In flight', used: inFlight, max: maxInFlight })
+    ),
+    e(Box, { flexDirection: 'row', marginTop: 1 },
+      e(BarMetric, { label: 'Queue', used: queueDepth, max: maxQueued }),
+      e(Box, { flexGrow: 1 }),
+      e(Metric, {
+        label: 'Success',
+        value: successPct === null ? '–' : `${successPct}%`,
+        color: successColor,
+      }),
+      e(Box, { width: 2 }),
+      e(Metric, {
+        label: 'p95',
+        value: p95 === null ? '–' : `${Math.round(p95)}ms`,
+        color: p95Color,
+      })
+    )
+  );
+}
+
+function Heatmap({ heatmap, maxCells }) {
   const { stdout } = useStdout();
   const columns = stdout?.columns || 80;
   const series = typeof heatmap?.series === 'function' ? heatmap.series() : [];
   // Show the whole window (one cell per second), capped so the row fits the
   // terminal on narrow screens.
   const windowSeconds = Math.max(1, Math.floor(heatmap?.windowSeconds || series.length || 30));
-  const displayLength = Math.max(10, Math.min(windowSeconds, columns - 12));
+  const displayLength = Math.max(10, Math.min(windowSeconds, maxCells ?? columns - 12));
   const padded = [
     ...new Array(Math.max(0, displayLength - series.length)).fill(0),
     ...series.slice(-displayLength),
@@ -132,7 +197,10 @@ function Heatmap({ heatmap }) {
   // Time axis: mark the oldest and newest cell so the graph is anchored.
   const nowMark = columns > 60 ? e(Text, { dimColor: true }, 'now') : null;
   const startMark = columns > 60 ? e(Text, { dimColor: true }, `−${displayLength}s`) : null;
-  return e(Box, { flexDirection: 'column', borderStyle: 'round', borderColor: 'gray', paddingX: 1 },
+  // flexGrow: 1 so this panel stretches to fill its wrapper when placed in
+  // the main-body row (without it, the inner Box stays at content width and
+  // the wrapper's flexGrow has nothing to stretch into).
+  return e(Box, { flexDirection: 'column', flexGrow: 1, borderStyle: 'round', borderColor: 'gray', paddingX: 1 },
     e(Text, { bold: true }, 'Requests / sec'),
     e(Box, null, ...cells),
     // Numeric width matching the cell row (one char per second) with a
@@ -159,6 +227,35 @@ function Heatmap({ heatmap }) {
   );
 }
 
+function LiveState({ metrics, scheduler, cfg, adaptive, cooldown }) {
+  const avg = Math.round(metrics.averageLatencyMs || 0);
+  return e(Box, { flexDirection: 'column', flexGrow: 1, borderStyle: 'round', borderColor: 'gray', paddingX: 1 },
+    e(Text, { bold: true }, 'Live state'),
+    e(Metric, {
+      label: '429s',
+      value: String(metrics.status429 || 0),
+      color: metrics.status429 ? 'red' : undefined,
+      emphasis: metrics.status429 > 0,
+    }),
+    e(Metric, { label: 'Retries', value: String(metrics.retries || 0) }),
+    e(Metric, { label: 'Total', value: String(Number(metrics.attempts) || 0) }),
+    e(Box, { flexDirection: 'row', alignItems: 'center' },
+      e(Metric, {
+        label: 'Avg latency',
+        value: `${avg}ms`,
+        color: avg > 8000 ? 'red' : avg > 4000 ? 'yellow' : undefined,
+        emphasis: avg > 8000,
+      }),
+      e(Text, { dimColor: true }, `  ${sparkline(metrics.recentLatencyMs || [])}`)
+    ),
+    e(Metric, { label: 'Cooldown', value: cooldown, color: cooldown === '0s' ? undefined : 'yellow', emphasis: cooldown !== '0s' }),
+    e(Metric, { label: 'Persistence', value: cfg.persistenceEnabled ? 'on' : 'off' }),
+    adaptive.lastChangeReason && adaptive.lastChangeReason !== 'initialized'
+      ? e(Text, { dimColor: true }, `Adaptive: ${adaptive.lastChangeReason}`)
+      : null
+  );
+}
+
 function RecentRequests({ snapshot }) {
   const { stdout } = useStdout();
   const columns = stdout?.columns || 80;
@@ -166,6 +263,10 @@ function RecentRequests({ snapshot }) {
   // snapshot() serializes recentRequests as an array (newest first); show the
   // newest 8 rows and aggregate all of them for the top-endpoints line.
   const all = Array.isArray(metrics?.recentRequests) ? metrics.recentRequests : [];
+  // Collapsed empty state: one dim line instead of a full panel with headers.
+  if (all.length === 0) {
+    return e(Text, { dimColor: true }, 'Recent requests: none');
+  }
   const requests = all.slice(0, 8);
   const pathCounts = new Map();
   for (const r of all) pathCounts.set(r.path, (pathCounts.get(r.path) || 0) + 1);
@@ -202,12 +303,19 @@ function RecentRequests({ snapshot }) {
 
   return e(Box, { flexDirection: 'column', borderStyle: 'round', borderColor: 'gray', paddingX: 1 },
     e(Text, { bold: true }, 'Recent requests'),
-    all.length > 0
-      ? e(Text, { dimColor: true, wrap: 'truncate' }, `top ${topLine}`)
-      : null,
-    requests.length === 0
-      ? e(Text, { dimColor: true, marginTop: 1 }, 'No requests yet.')
-      : e(Box, { flexDirection: 'column', marginTop: 1 }, header, ...rows)
+    e(Text, { dimColor: true, wrap: 'truncate' }, `top ${topLine}`),
+    e(Box, { flexDirection: 'column', marginTop: 1 }, header, ...rows)
+  );
+}
+
+function RecentLogs({ logLines }) {
+  // Collapsed empty state keeps the section label but skips the panel chrome.
+  if (!logLines || logLines.length === 0) {
+    return e(Text, { dimColor: true }, 'Recent logs: Waiting for activity...');
+  }
+  return e(Box, { flexDirection: 'column', borderStyle: 'round', borderColor: 'gray', paddingX: 1 },
+    e(Text, { bold: true }, 'Recent logs'),
+    logLines.map((line, index) => e(Text, { key: `${index}-${line}`, wrap: 'truncate' }, line))
   );
 }
 
@@ -266,6 +374,7 @@ export function NimGuardApp({
   const origin = `http://${host}:${cfg.listenPort}`;
   const cooldown = formatCooldown(scheduler.cooldownRemainingMs || 0);
   const effectiveRpm = adaptive.effectiveRpm ?? cfg.targetRpm;
+  const ceiling = cfg.effectiveRpmCeiling ?? cfg.assumedRpmCeiling ?? '–';
   const health = healthStatus({
     status429: metrics.status429,
     inCooldown: scheduler.inCooldown,
@@ -282,43 +391,49 @@ export function NimGuardApp({
   const successPct = attempts > 0 ? Math.round((completions / attempts) * 100) : null;
   const p95 = percentile(metrics.recentLatencyMs, 0.95);
   const clock = new Date().toTimeString().slice(0, 8);
+  const uptime = formatDuration(Date.now() - startedAt);
+  // In side-by-side mode each panel gets roughly half the width; cap the
+  // heatmap so the pair fits without wrapping.
+  const heatmapMaxCells = narrow ? columns - 12 : Math.floor(columns / 2) - 14;
 
-  return e(Box, { flexDirection: 'column', width: '100%' },
-    // Header banner: service identity, endpoints, and at-a-glance health
-    e(Box, { borderStyle: 'round', borderColor: 'cyan', flexDirection: 'column', paddingX: 1, marginBottom: 1 },
-      e(Box, { flexDirection: 'row', alignItems: 'center' },
-        e(Box, { flexDirection: 'column' },
-          e(Text, { bold: true, color: 'cyan' }, `NimGuard v${version}`),
-          e(Text, { dimColor: true }, 'Local rate-limit proxy for NVIDIA NIM')
-        ),
-        // flexGrow spacer pushes the badge to the right edge (justifyContent
-        // spaceBetween is not honored by this Ink/Yoga build).
-        e(Box, { flexGrow: 1 }),
-        e(HealthBadge, { health })
-      ),
-      e(Box, { flexDirection: narrow ? 'column' : 'row', marginTop: 1 },
-        e(Box, { flexGrow: 1, flexDirection: 'column' },
-          e(Metric, { label: 'Endpoint', value: `${origin}/v1`, color: 'cyan', emphasis: true }),
-          e(Metric, { label: 'Status', value: `${origin}/_/status` }),
-          e(Metric, { label: 'Upstream', value: cfg.baseUrl || '' })
-        ),
-        !narrow ? e(Text, null, ' ') : null,
-        e(Box, { flexDirection: 'column' },
-          e(Metric, {
-            label: 'Rate',
-            value: `${effectiveRpm} / ${cfg.targetRpm} RPM`,
-            color: effectiveRpm < cfg.targetRpm ? 'yellow' : 'green',
-            emphasis: true,
-          }),
-          e(Metric, { label: 'Ceiling', value: `${cfg.effectiveRpmCeiling ?? cfg.assumedRpmCeiling ?? '–'} RPM` })
-        )
-      )
+  return e(Box, { flexDirection: 'column', width: columns },
+    // Header banner: double border, identity + endpoints + health/uptime.
+    e(Header, {
+      version,
+      origin,
+      cfg,
+      health,
+      rate: `${effectiveRpm} / ${cfg.targetRpm} RPM`,
+      rateColor: effectiveRpm < cfg.targetRpm ? 'yellow' : 'green',
+      ceiling,
+      uptime,
+      paused: isPaused,
+      narrow,
+    }),
+
+    e(Divider, { columns }),
+
+    // At-a-glance stat strip.
+    e(Box, { marginY: 1 },
+      e(StatStrip, {
+        columns,
+        rateUsed,
+        rateMax,
+        inFlight: scheduler.inFlight || 0,
+        maxInFlight: scheduler.maxInFlight ?? cfg.maxInFlight ?? 0,
+        queueDepth: scheduler.queueDepth || 0,
+        maxQueued: scheduler.maxQueued ?? cfg.maxQueued ?? 0,
+        successPct,
+        p95,
+      })
     ),
+
+    e(Divider, { columns }),
 
     // Help overlay
     showHelp ? e(Box, {
       borderStyle: 'round', borderColor: 'cyan', paddingX: 1, paddingY: 1,
-      marginBottom: 1, backgroundColor: 'black',
+      marginY: 1, backgroundColor: 'black',
     },
       e(Text, { bold: true, color: 'cyan' }, 'Key bindings'),
       e(Text, { dimColor: true }, 'q / Esc / Ctrl+C   Quit'),
@@ -329,81 +444,34 @@ export function NimGuardApp({
     ) : null,
 
     // Main body: live state + heatmap side by side (stacked on narrow).
-    // alignItems flex-start keeps each panel hugging its content instead of
-    // stretching to the tallest sibling and sitting mostly empty.
-    e(Box, { flexDirection: narrow ? 'column' : 'row', marginBottom: 1, alignItems: 'flex-start' },
-      // Border and title follow the health status so pressure is visible at
-      // a glance from across the terminal.
-      e(Box, { flexDirection: 'column', flexGrow: 1, borderStyle: 'round', borderColor: health.color, paddingX: 1 },
-        e(Text, { bold: true, color: health.color }, 'Live state'),
-        e(BarMetric, { label: 'Rate window', used: rateUsed, max: rateMax }),
-        e(BarMetric, {
-          label: 'In flight',
-          used: scheduler.inFlight || 0,
-          max: scheduler.maxInFlight ?? cfg.maxInFlight ?? 0,
-        }),
-        e(BarMetric, {
-          label: 'Queue',
-          used: scheduler.queueDepth || 0,
-          max: scheduler.maxQueued ?? cfg.maxQueued ?? 0,
-        }),
-        e(Metric, {
-          label: '429s',
-          value: String(metrics.status429 || 0),
-          color: metrics.status429 ? 'red' : undefined,
-          emphasis: metrics.status429 > 0,
-        }),
-        e(Metric, { label: 'Retries', value: String(metrics.retries || 0) }),
-        e(Metric, {
-          label: 'Success',
-          value: successPct === null ? '–' : `${successPct}%`,
-          color: successPct === null ? undefined : successPct >= 95 ? 'green' : successPct >= 80 ? 'yellow' : 'red',
-        }),
-        e(Metric, {
-          label: 'p95 latency',
-          value: p95 === null ? '–' : `${Math.round(p95)}ms`,
-          color: p95 === null ? undefined : p95 > 8000 ? 'red' : p95 > 4000 ? 'yellow' : undefined,
-        }),
-        e(Metric, { label: 'Total', value: String(attempts) }),
-        e(Box, { flexDirection: 'row', alignItems: 'center' },
-          e(Metric, {
-            label: 'Avg latency',
-            value: `${Math.round(metrics.averageLatencyMs || 0)}ms`,
-            color: metrics.averageLatencyMs > 8000 ? 'red' : metrics.averageLatencyMs > 4000 ? 'yellow' : undefined,
-            emphasis: metrics.averageLatencyMs > 8000,
-          }),
-          e(Text, { dimColor: true }, `  ${sparkline(metrics.recentLatencyMs || [])}`),
-        ),
-        e(Metric, { label: 'Cooldown', value: cooldown, color: cooldown === '0s' ? undefined : 'yellow', emphasis: cooldown !== '0s' }),
-        e(Metric, { label: 'Persistence', value: cfg.persistenceEnabled ? 'on' : 'off' }),
-        e(Metric, { label: 'Uptime', value: formatDuration(Date.now() - startedAt) }),
-        adaptive.lastChangeReason && adaptive.lastChangeReason !== 'initialized'
-          ? e(Text, { dimColor: true, color: 'gray' }, `Adaptive: ${adaptive.lastChangeReason}`)
-          : null
-      ),
+    // The row is given a definite width (from stdout.columns) so that
+    // flexGrow: 1 on the children can distribute the remaining space. A
+    // percentage width ('100%') on an ancestor prevents flexGrow from
+    // distributing free space in this Ink/Yoga build, so we use a definite
+    // numeric width instead.
+    e(Box, { flexDirection: narrow ? 'column' : 'row', width: columns, marginY: 1 },
+      e(LiveState, { metrics, scheduler, cfg, adaptive, cooldown }),
       // Heatmap carries its own border; the wrapper only handles layout, so
-      // the panel is not drawn with a nested double border.
-      !narrow ? e(Box, { flexGrow: 1, marginLeft: 1 },
-        e(Heatmap, { heatmap: state.heatmap })
+      // the panel is not drawn with a nested double border. The heatmap hugs
+      // its graph width while LiveState (flexGrow: 1) absorbs the rest.
+      !narrow ? e(Box, { marginLeft: 1 },
+        e(Heatmap, { heatmap: state.heatmap, maxCells: heatmapMaxCells })
       ) : null
     ),
 
     // Heatmap on its own row when narrow
     narrow ? e(Box, { marginBottom: 1 },
-      e(Heatmap, { heatmap: state.heatmap })
+      e(Heatmap, { heatmap: state.heatmap, maxCells: heatmapMaxCells })
     ) : null,
 
-    // Recent requests table
-    e(RecentRequests, { snapshot: state }),
+    e(Divider, { columns }),
 
-    // Recent logs
-    e(Box, { flexDirection: 'column', borderStyle: 'round', borderColor: 'gray', paddingX: 1 },
-      e(Text, { bold: true }, 'Recent logs'),
-      logLines.length === 0
-        ? e(Text, { dimColor: true }, 'Waiting for activity...')
-        : logLines.map((line, index) => e(Text, { key: `${index}-${line}`, wrap: 'truncate' }, line))
+    // Bottom panels: collapsed when empty to avoid wasting vertical space.
+    e(Box, { flexDirection: 'column', marginY: 1 },
+      e(RecentRequests, { snapshot: state }),
+      e(RecentLogs, { logLines })
     ),
 
-    e(Text, { dimColor: true }, `${clock} · ${columns} cols · q quit · ${isPaused ? 'paused · p resume' : 'live'} · c clear · r refresh · h help`)
+    e(Text, { dimColor: true }, `${clock} · ${columns} cols · q quit · ${isPaused ? '⏸ paused · p resume' : 'live'} · c clear · r refresh · h help`)
   );
 }
