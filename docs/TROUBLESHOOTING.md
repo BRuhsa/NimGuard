@@ -18,6 +18,8 @@ cp .env.example .env
 
 Do not include `Bearer ` or paste a URL into `NIM_API_KEY`.
 
+When running a globally linked `nimguard` from another directory, NimGuard looks for `.env` in the current directory first and then in the install directory. Use `--env-file <path>` to point at a specific file.
+
 ## HTTP 502 from every request
 
 Check the upstream and key:

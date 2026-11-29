@@ -1,15 +1,17 @@
+#!/usr/bin/env node
 /**
- * NimGuard — application entry point.
+ * NimGuard - application entry point.
  *
  * Wires together configuration, logging, metrics, scheduler, adaptive control,
  * upstream client, and proxy server. Handles graceful shutdown and optional
  * state persistence.
  */
 
+import { realpathSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { loadDotEnv, loadConfig } from './config.js';
+import { loadEnvFiles, loadConfig } from './config.js';
 import { child, logFormat, setTextSink, resetTextSink } from './logger.js';
 import { parseArgs, usage, readVersion, nearestFlag, resolveMode } from './cli.js';
 import { colorEnabled, createStyler, padRight } from './terminal.js';
@@ -25,6 +27,7 @@ import { Dashboard } from './dashboard.js';
 
 const logger = child({ component: 'app' });
 const VERSION = readVersion();
+const PROJECT_ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
 /**
  * Whether LISTEN_HOST binds to an external (non-loopback) interface.
@@ -199,7 +202,7 @@ async function main() {
 
   // Load .env if present (optional; does not override existing env vars), then
   // apply CLI overrides directly so a flag beats both .env and the environment.
-  loadDotEnv(opts.envFile || '.env');
+  loadEnvFiles({ projectRoot: PROJECT_ROOT, envFile: opts.envFile });
   for (const [key, value] of Object.entries(opts.overrides)) {
     process.env[key] = value;
   }
@@ -375,8 +378,20 @@ async function main() {
 }
 
 // Only run the entry point when this module is executed directly (e.g.
-// `node src/index.js`), not when imported by the test suite.
-if (path.resolve(process.argv[1] || '') === path.resolve(fileURLToPath(import.meta.url))) {
+// `node src/index.js`), not when imported by the test suite. Compare canonical
+// paths so symlinked or junctioned installs (such as `npm link` on Windows)
+// still count as direct execution.
+function isDirectExecution() {
+  if (!process.argv[1]) return false;
+  const self = fileURLToPath(import.meta.url);
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(self);
+  } catch {
+    return path.resolve(process.argv[1]) === path.resolve(self);
+  }
+}
+
+if (isDirectExecution()) {
   main().catch((err) => {
     console.error(`Fatal startup error: ${err.message}`);
     process.exit(1);

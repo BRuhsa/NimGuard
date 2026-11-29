@@ -7,6 +7,7 @@
  */
 
 import fs from 'node:fs';
+import path from 'node:path';
 
 const DEFAULTS = {
   NIM_BASE_URL: 'https://integrate.api.nvidia.com/v1',
@@ -52,6 +53,29 @@ function loadDotEnv(path) {
     }
   } catch (err) {
     // Non-fatal: .env is optional.
+  }
+}
+
+/**
+ * Load the configuration .env file(s). An explicit path wins. Otherwise the
+ * working directory's .env loads first, then the install directory's .env
+ * fills in anything still unset, so a globally linked `nimguard` run from
+ * another directory still finds its configuration.
+ * @param {object} opts
+ * @param {string} opts.projectRoot - install directory that holds .env
+ * @param {string} [opts.envFile] - explicit --env-file path
+ * @param {string} [opts.cwd] - working directory (defaults to process.cwd())
+ */
+function loadEnvFiles({ projectRoot, envFile, cwd = process.cwd() }) {
+  if (envFile) {
+    loadDotEnv(envFile);
+    return;
+  }
+  const local = path.join(cwd, '.env');
+  loadDotEnv(local);
+  const installed = path.join(projectRoot, '.env');
+  if (path.resolve(installed) !== path.resolve(local)) {
+    loadDotEnv(installed);
   }
 }
 
@@ -251,4 +275,4 @@ export function loadConfig() {
   };
 }
 
-export { loadDotEnv, DEFAULTS };
+export { loadDotEnv, loadEnvFiles, DEFAULTS };

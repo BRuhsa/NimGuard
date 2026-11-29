@@ -100,6 +100,8 @@ node src/index.js [options]
 
 Run `npm start -- --help` for all options.
 
+To install a global `nimguard` command, run `npm link` once from the repository root. After that you can start the proxy from any directory with `nimguard [options]`.
+
 | Option | Description |
 |---|---|
 | `-p`, `--port <n>` | Listen port |
@@ -124,7 +126,7 @@ npm start -- --json
 
 ## Configuration
 
-The `.env` file loads on startup. Existing environment variables take precedence.
+The `.env` file loads on startup from the current directory. If there is none, NimGuard falls back to the `.env` in its install directory, so a globally linked `nimguard` finds its configuration from any directory. Existing environment variables take precedence over either file.
 
 | Variable | Default | Description |
 |---|---|---|

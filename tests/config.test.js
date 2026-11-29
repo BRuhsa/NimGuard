@@ -4,8 +4,11 @@
 
 import { test, describe } from 'node:test';
 import { strict as assert } from 'node:assert';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
-import { loadConfig } from '../src/config.js';
+import { loadConfig, loadEnvFiles } from '../src/config.js';
 
 /** Environment variables loadConfig() reads (cleared around each call). */
 const KEYS = [
@@ -240,5 +243,84 @@ describe('config', () => {
     assert.ok(error, 'a query string in the base URL must be rejected');
     assert.match(error.message, /NIM_BASE_URL/);
     assert.match(error.message, /query/);
+  });
+});
+
+describe('loadEnvFiles', () => {
+  const KEYS = ['NIMGUARD_TEST_A', 'NIMGUARD_TEST_B'];
+
+  function tempDir() {
+    return mkdtempSync(join(tmpdir(), 'nimguard-env-'));
+  }
+
+  function writeEnv(dir, text) {
+    writeFileSync(join(dir, '.env'), text, 'utf8');
+  }
+
+  function withKeys(fn) {
+    const saved = {};
+    for (const key of KEYS) {
+      saved[key] = process.env[key];
+      delete process.env[key];
+    }
+    try {
+      return fn();
+    } finally {
+      for (const key of KEYS) {
+        if (saved[key] === undefined) delete process.env[key];
+        else process.env[key] = saved[key];
+      }
+    }
+  }
+
+  test('falls back to the install directory when the working directory has no .env', () => {
+    const project = tempDir();
+    const cwd = tempDir();
+    try {
+      writeEnv(project, 'NIMGUARD_TEST_A=installed\n');
+      withKeys(() => {
+        loadEnvFiles({ projectRoot: project, cwd });
+        assert.strictEqual(process.env.NIMGUARD_TEST_A, 'installed');
+      });
+    } finally {
+      rmSync(project, { recursive: true, force: true });
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  test('the working directory .env wins and the install .env fills gaps', () => {
+    const project = tempDir();
+    const cwd = tempDir();
+    try {
+      writeEnv(project, 'NIMGUARD_TEST_A=installed\nNIMGUARD_TEST_B=installed\n');
+      writeEnv(cwd, 'NIMGUARD_TEST_A=local\n');
+      withKeys(() => {
+        loadEnvFiles({ projectRoot: project, cwd });
+        assert.strictEqual(process.env.NIMGUARD_TEST_A, 'local');
+        assert.strictEqual(process.env.NIMGUARD_TEST_B, 'installed');
+      });
+    } finally {
+      rmSync(project, { recursive: true, force: true });
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  test('an explicit envFile is used instead of discovery', () => {
+    const project = tempDir();
+    const cwd = tempDir();
+    const explicit = tempDir();
+    try {
+      writeEnv(project, 'NIMGUARD_TEST_A=installed\n');
+      writeEnv(cwd, 'NIMGUARD_TEST_A=local\n');
+      writeEnv(explicit, 'NIMGUARD_TEST_A=explicit\n');
+      withKeys(() => {
+        loadEnvFiles({ projectRoot: project, cwd, envFile: join(explicit, '.env') });
+        assert.strictEqual(process.env.NIMGUARD_TEST_A, 'explicit');
+      });
+    } finally {
+      rmSync(project, { recursive: true, force: true });
+      rmSync(cwd, { recursive: true, force: true });
+      rmSync(explicit, { recursive: true, force: true });
+    }
   });
 });

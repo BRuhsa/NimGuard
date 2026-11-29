@@ -11,6 +11,7 @@
 - Recent-requests table (time, method, path, status, latency, retries) with a top-endpoints summary line
 - Footer clock and terminal width; pause-aware key hints
 - Keyboard controls: pause/resume (`p`), clear logs (`c`), refresh (`r`), help (`h` / `?`)
+- Global `nimguard` command via the package `bin` entry (install with `npm link`)
 
 ### Changed
 

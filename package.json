@@ -3,6 +3,9 @@
   "version": "0.1.0",
   "description": "Local rate-limit proxy for NVIDIA NIM",
   "main": "src/index.js",
+  "bin": {
+    "nimguard": "src/index.js"
+  },
   "type": "module",
   "scripts": {
     "start": "node src/index.js",

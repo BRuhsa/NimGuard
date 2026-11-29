@@ -91,6 +91,7 @@ export class Dashboard {
     this.timer = null;
     this.instance = null;
     this.paused = false;
+    this._onResize = null;
   }
 
   _snapshot() {
@@ -227,6 +228,17 @@ export class Dashboard {
     });
     this.timer = setInterval(() => this.draw(), REFRESH_MS);
     this.timer.unref?.();
+
+    // Handle terminal resize explicitly. Ink subscribes to resize too, but its
+    // throttled re-render can race with the interval-driven draw() and leave
+    // stale output (duplicated panels) on the screen. Clearing the screen and
+    // re-rendering on resize guarantees a clean frame at the new dimensions.
+    const onResize = () => {
+      this.output.write(CLEAR_SCREEN + CURSOR_HOME);
+      this.draw();
+    };
+    this.output.on('resize', onResize);
+    this._onResize = onResize;
   }
 
   stop() {
@@ -239,6 +251,10 @@ export class Dashboard {
       this.instance = null;
     }
     this.running = false;
+    if (this._onResize) {
+      this.output.off('resize', this._onResize);
+      this._onResize = null;
+    }
     // Restore cursor and clear the dashboard area on exit.
     this.output.write(SHOW_CURSOR + CLEAR_SCREEN + CURSOR_HOME);
   }
