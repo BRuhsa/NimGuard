@@ -1,6 +1,6 @@
 # Agent instructions
 
-NimGuard is a local API proxy for NVIDIA NIM, rewritten in Rust. It paces
+NimGuard v1.0.0 — a local API proxy for NVIDIA NIM, rewritten in Rust. It paces
 outbound requests and shares one scheduler across all clients in a process.
 Rust 1.70+ (edition 2021) is required. The proxy core uses only the Rust
 standard library plus `tokio`, `reqwest`, `serde`, `tracing`, `thiserror`,

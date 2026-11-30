@@ -2,7 +2,7 @@
 
 ## Rust
 
-NimGuard is written in Rust (edition 2021). Rust 1.70+ is required.
+NimGuard v1.0.0 is written in Rust (edition 2021). Rust 1.70+ is required.
 
 The proxy core uses the Rust standard library plus `tokio`, `reqwest`, `serde`, `serde_json`, `tracing`, `thiserror`, `anyhow`, `dotenvy`, `http`, and `hyper`. The interactive terminal dashboard uses `ratatui` and `crossterm`. These are pinned in `Cargo.toml`/`Cargo.lock`.
 

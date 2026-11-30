@@ -1,5 +1,7 @@
 # Troubleshooting
 
+NimGuard v1.0.0
+
 ## NimGuard will not start
 
 Run `target/release/nimguard-cli.exe --help` to confirm the CLI.

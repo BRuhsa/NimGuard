@@ -1,5 +1,20 @@
 # Changelog
 
+## v1.0.0
+
+### Changed
+
+- Completed full Node.js → Rust migration (Phase 3 cutover): deleted all Node.js
+  sources (`src/*.js`, `tests/*.js`, `package.json`, `package-lock.json`,
+  `scripts/`), replaced with a pure Rust workspace (`nimguard-core`,
+  `nimguard-cli`, `nimguard-tui`).
+- Terminal dashboard ported from Ink/React to Ratatui + crossterm.
+- Release binary: `target/release/nimguard-cli.exe` (Windows) /
+  `target/release/nimguard-cli` (Linux/macOS). Version reported as `v1.0.0`.
+- All documentation updated for the Rust project (`AGENTS.md`, `README.md`,
+  `docs/*.md`).
+- 158 tests pass (17 CLI + 130 core + 11 TUI) via `cargo test`.
+
 ## Unreleased
 
 ### Added

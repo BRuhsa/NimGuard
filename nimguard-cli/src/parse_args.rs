@@ -454,7 +454,7 @@ impl ParseArgsOpts {
     /// Read the package version (used by `--version` and the startup banner).
     /// Never throws: an unreadable package manifest degrades to a placeholder.
     pub fn read_version() -> String {
-        env!("CARGO_PKG_VERSION").to_string()
+        format!("v{}", env!("CARGO_PKG_VERSION"))
     }
 }
 
@@ -464,7 +464,7 @@ pub fn usage(color: bool) -> String {
     let heading = |text: &str| styler.bold(text);
 
     let mut lines: Vec<String> = Vec::new();
-    lines.push(format!("{} — rate-limit proxy for NVIDIA NIM", styler.bold("NimGuard")));
+    lines.push(format!("{} v{} — rate-limit proxy for NVIDIA NIM", styler.bold("NimGuard"), env!("CARGO_PKG_VERSION")));
     lines.push(String::new());
     lines.push(heading("Usage:"));
     lines.push("  nguard [options]".to_string());
@@ -798,6 +798,7 @@ mod tests {
     fn read_version_matches_package() {
         let v = ParseArgsOpts::read_version();
         assert!(!v.is_empty());
-        assert_eq!(v, env!("CARGO_PKG_VERSION"));
+        assert!(v.starts_with('v'));
+        assert_eq!(v, format!("v{}", env!("CARGO_PKG_VERSION")));
     }
 }

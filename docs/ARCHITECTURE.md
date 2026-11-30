@@ -1,6 +1,6 @@
 # Architecture
 
-NimGuard is a Rust HTTP proxy for OpenAI-compatible NVIDIA NIM clients.
+NimGuard v1.0.0 is a Rust HTTP proxy for OpenAI-compatible NVIDIA NIM clients.
 
 ## Project layout
 

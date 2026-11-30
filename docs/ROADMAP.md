@@ -1,5 +1,7 @@
 # Roadmap
 
+Current version: v1.0.0
+
 ## Current
 
 - OpenAI-compatible NVIDIA NIM proxy

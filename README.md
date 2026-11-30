@@ -1,4 +1,4 @@
-# NimGuard
+# NimGuard v1.0.0
 
 A local proxy that keeps NVIDIA NIM requests within a configured rate and concurrency budget.
 
@@ -6,7 +6,7 @@ NimGuard gives OpenAI-compatible clients a stable local endpoint, handles retrie
 
 ## Quickstart
 
-Rust 1.70+ is required to build from source. Prebuilt binaries are available
+NimGuard v1.0.0 — Rust 1.70+ is required to build from source. Prebuilt binaries are available
 in `target/release/` after `cargo build --release`.
 
 ```bash

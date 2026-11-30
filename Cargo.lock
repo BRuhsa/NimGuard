@@ -883,7 +883,7 @@ dependencies = [
 
 [[package]]
 name = "nimguard-cli"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "crossterm",
  "nimguard-core",
@@ -897,7 +897,7 @@ dependencies = [
 
 [[package]]
 name = "nimguard-core"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "bytes",
  "fastrand",
@@ -918,7 +918,7 @@ dependencies = [
 
 [[package]]
 name = "nimguard-tui"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "crossterm",
  "nimguard-core",
