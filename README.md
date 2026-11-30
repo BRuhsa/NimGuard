@@ -6,12 +6,13 @@ NimGuard gives OpenAI-compatible clients a stable local endpoint, handles retrie
 
 ## Quickstart
 
-Requires Node.js 18 or newer.
+Rust 1.70+ is required to build from source. Prebuilt binaries are available
+in `target/release/` after `cargo build --release`.
 
 ```bash
 git clone https://github.com/BRuhsa/nimguard.git
 cd nimguard
-npm install
+cargo build --release
 cp .env.example .env
 ```
 
@@ -24,8 +25,16 @@ NIM_API_KEY=nvapi-your-key
 Start NimGuard:
 
 ```bash
-npm start
+target/release/nimguard-cli.exe
 ```
+
+(on Windows) or
+
+```bash
+./target/release/nimguard-cli
+```
+
+(on Linux/macOS).
 
 Configure your client with:
 
@@ -85,20 +94,21 @@ NimGuard normalizes the path before forwarding.
 - Adaptive rate reduction and gradual recovery
 - Streaming and non-streaming responses
 - Live status endpoint and pinned terminal dashboard
-- Interactive Ink terminal dashboard: health banner, progress bars for rate/concurrency/queue budgets, color-coded metrics with success rate and p95 latency, latency sparkline, 30-second request heatmap with time axis, recent-requests table with top endpoints, bounded logs, and keyboard controls
+- Interactive Ratatui terminal dashboard: health banner, progress bars for rate/concurrency/queue budgets, color-coded metrics with success rate and p95 latency, latency sparkline, 30-second request heatmap with time axis, recent-requests table with top endpoints, bounded logs, and keyboard controls
 - Optional state persistence across restarts
 - Localhost binding by default
 
-The proxy runtime uses Node.js standard-library modules. The terminal dashboard uses Ink and React; install them with `npm install` if they are not already present.
+The proxy runtime uses only the Rust standard library. The terminal dashboard
+uses `ratatui` and `crossterm`; these are pinned in `Cargo.toml` and built
+automatically with `cargo build --release`.
 
 ## Command line
 
 ```bash
-npm start -- [options]
-node src/index.js [options]
+target/release/nimguard-cli.exe [options]
 ```
 
-Run `npm start -- --help` for all options.
+Run `target/release/nimguard-cli.exe --help` for all options.
 
 | Option | Description |
 |---|---|
@@ -118,8 +128,8 @@ Run `npm start -- --help` for all options.
 Examples:
 
 ```bash
-npm start -- --port 9000 --target-rpm 15
-npm start -- --json
+target/release/nimguard-cli.exe --port 9000 --target-rpm 15
+target/release/nimguard-cli.exe --json
 ```
 
 ## Configuration
@@ -160,7 +170,7 @@ The response includes configuration, scheduler state, adaptive rate state, queue
 
 ## Terminal dashboard
 
-When run on an interactive terminal, NimGuard shows a pinned Ink dashboard with:
+When run on an interactive terminal, NimGuard shows a pinned Ratatui dashboard with:
 
 - **Health banner** — service identity, endpoints, rate/ceiling, and a HEALTHY / DEGRADED / UNHEALTHY badge (based on 429s, cooldown, latency, and queue pressure) pinned to the right edge
 - **Live state** — health-colored panel with progress bars for the rolling rate window, in-flight concurrency, and queue depth; plus 429s, retries, success %, p95 and average latency (with sparkline), totals, cooldown, persistence, uptime, and the adaptive rate-change reason
@@ -195,15 +205,16 @@ NimGuard writes metrics, adaptive rate state, and dispatch timestamps on gracefu
 ## Development
 
 ```bash
-npm test
-npm run lint
+cargo test
+cargo build --release
 ```
 
-No build step is required. Tests use Node.js `node:test` and a mock NVIDIA-compatible upstream.
+Tests use `cargo test` (mock-based, no real NVIDIA credentials needed).
+Syntax checking is part of `cargo build`.
 
 ## Limitations
 
-- Client disconnect cancellation depends on Node.js undici behavior.
+- Client disconnect cancellation depends on tokio/undo abort propagation.
 - Multi-key and distributed scheduling are not implemented.
 - Response caching and request deduplication are not implemented.
 

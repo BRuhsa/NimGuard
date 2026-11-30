@@ -1,12 +1,10 @@
 # Technical decisions
 
-## Node.js
+## Rust
 
-NimGuard uses Node.js 18 or newer and the standard library.
+NimGuard is written in Rust (edition 2021). Rust 1.70+ is required.
 
-The proxy core has no runtime dependencies. Native `http`, `https`, `fetch`, `node:test`, and `node:assert` cover the proxy and test suite.
-
-The interactive terminal dashboard is built with Ink and React (`ink` and `react` in `package.json`). They are the only runtime dependencies and are installed with `npm install`.
+The proxy core uses the Rust standard library plus `tokio`, `reqwest`, `serde`, `serde_json`, `tracing`, `thiserror`, `anyhow`, `dotenvy`, `http`, and `hyper`. The interactive terminal dashboard uses `ratatui` and `crossterm`. These are pinned in `Cargo.toml`/`Cargo.lock`.
 
 ## Separate rate limiting and concurrency
 
@@ -52,4 +50,12 @@ Network binding requires an explicit `ALLOW_NETWORK_BIND=true` because NimGuard 
 
 ## Terminal UI
 
-The interactive dashboard uses Ink and React so layout, resize handling, live updates, and keyboard input are owned by a tested component renderer rather than handwritten ANSI cursor code. Text and JSON log modes do not instantiate the TUI.
+The interactive dashboard uses Ratatui + crossterm so layout, resize handling, live updates, and keyboard input are handled by a tested widget system rather than handwritten ANSI cursor code. Text and JSON log modes do not instantiate the TUI.
+
+## Scheduler implementation
+
+The scheduler is a `Mutex`-protected struct (not a tokio actor as originally planned) with `Notify` for slot wakeups. `SlotGuard` uses `Drop` for exactly-once slot release.
+
+## `FakeClock`
+
+Tests use a `FakeClock` backed by `AtomicU64` for deterministic timing, replacing the JS injectable clock pattern.

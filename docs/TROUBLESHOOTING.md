@@ -2,13 +2,7 @@
 
 ## NimGuard will not start
 
-Run `npm start -- --help` to confirm the CLI.
-
-If startup fails with `ERR_MODULE_NOT_FOUND: Cannot find package 'react'` (or `'ink'`), the dashboard dependencies are missing. Install them from the repository root:
-
-```bash
-npm install
-```
+Run `target/release/nimguard-cli.exe --help` to confirm the CLI.
 
 If the configuration error names `NIM_API_KEY`, copy the key template and set a raw key:
 
@@ -46,7 +40,7 @@ If `metrics.attempts` does not increase, the client is bypassing NimGuard.
 With `TARGET_RPM=30`, dispatches are spaced by about two seconds. Lower or raise `TARGET_RPM` as needed:
 
 ```bash
-npm start -- --target-rpm 15
+target/release/nimguard-cli.exe --target-rpm 15
 ```
 
 NimGuard will not dispatch above the effective RPM ceiling.
@@ -74,7 +68,7 @@ MAX_QUEUED=0
 Stop the existing process or choose another port:
 
 ```bash
-npm start -- --port 9000
+target/release/nimguard-cli.exe --port 9000
 ```
 
 ## JSON logs or no dashboard
@@ -82,9 +76,9 @@ npm start -- --port 9000
 Interactive terminals use the dashboard by default. Piped output uses JSON.
 
 ```bash
-npm start -- --dashboard
-npm start -- --text
-npm start -- --json
+target/release/nimguard-cli.exe --dashboard
+target/release/nimguard-cli.exe --text
+target/release/nimguard-cli.exe --json
 ```
 
 ## TUI rendering
@@ -95,4 +89,4 @@ Press `q`, `Esc`, or `Ctrl+C` to stop. If the terminal is too narrow or its size
 
 ## Client disconnect
 
-The scheduler slot is released on disconnect, but upstream fetch cancellation depends on Node.js undici behavior. A client may observe an abort after a delay.
+The scheduler slot is released on disconnect, but upstream fetch cancellation depends on tokio abort propagation. A client may observe an abort after a delay.

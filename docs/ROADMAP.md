@@ -8,14 +8,14 @@
 - 429 cooldown and bounded retries
 - Adaptive rate control
 - Status endpoint
-- Terminal dashboard
+- Terminal dashboard (Ratatui + crossterm)
 - Optional state persistence
 - Mock-based test suite
-- Ink interactive terminal dashboard
+- `cargo build`/`cargo test` workflow
 
 ## Known gaps
 
-- Client disconnect cancellation is not guaranteed by Node.js undici.
+- Client disconnect cancellation is not guaranteed by tokio.
 - Multi-key routing is not implemented.
 - Distributed coordination is not implemented.
 - Request deduplication is not implemented.
@@ -24,6 +24,6 @@
 
 ## Next
 
-1. Improve disconnect handling across Node.js versions.
-2. Add Windows setup scripts.
-3. Add priority scheduling for shared clients.
+1. Improve disconnect handling across Rust/tokio versions.
+2. Add priority scheduling for shared clients.
+3. Add Windows setup scripts.

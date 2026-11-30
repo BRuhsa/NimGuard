@@ -1,0 +1,17 @@
+[package]
+name = "nimguard-tui"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+nimguard-core = { path = "../nimguard-core" }
+ratatui = "0.28"
+crossterm = "0.28"
+unicode-width = "0.1"
+tokio = { version = "1", features = ["rt-multi-thread", "time", "sync", "macros", "fs", "signal"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[[bin]]
+name = "nimguard-tui"
+path = "src/main.rs"

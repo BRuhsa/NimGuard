@@ -1,35 +1,27 @@
 # Architecture
 
-NimGuard is a Node.js HTTP proxy for OpenAI-compatible NVIDIA NIM clients.
+NimGuard is a Rust HTTP proxy for OpenAI-compatible NVIDIA NIM clients.
+
+## Project layout
+
+NimGuard is a Cargo workspace with three crates:
+
+| Crate | Responsibility |
+|---|---|
+| `nimguard-core` | Library: scheduler, adaptive, metrics, upstream, proxy, request, retry, response, persistence, heatmap, config, logger, terminal |
+| `nimguard-cli` | Binary: argument parsing (`parse_args`), mode resolution, main loop, proxy + TUI startup, graceful shutdown |
+| `nimguard-tui` | Ratatui terminal dashboard: app state, `tokio::select!` event loop, all widgets |
 
 ## Request flow
 
 1. The client sends a request to the local proxy.
-2. `proxy.js` routes status and local-only paths.
-3. `request.js` buffers the body and starts the request pipeline.
-4. `scheduler.js` applies the concurrency limit and rolling RPM window.
-5. `upstream.js` forwards the request to NVIDIA NIM.
-6. `retry.js` applies cooldown and backoff after retryable failures.
-7. `adaptive.js` adjusts the effective rate after 429 responses and successful requests.
-8. `response.js` streams or returns the final response.
-
-## Modules
-
-| Module | Responsibility |
-|---|---|
-| `cli.js` | Argument parsing and CLI help |
-| `config.js` | Environment loading and validation |
-| `proxy.js` | HTTP routes and local responses |
-| `request.js` | Per-request lifecycle and retry pipeline |
-| `scheduler.js` | FIFO queue, concurrency gate, and RPM pacing |
-| `retry.js` | Retry policy and cooldown |
-| `adaptive.js` | Effective rate adjustments |
-| `upstream.js` | NVIDIA NIM transport and path handling |
-| `response.js` | JSON and streaming response primitives |
-| `metrics.js` | Counters and latency samples |
-| `persistence.js` | Optional JSON state file |
-| `logger.js` | Text or JSON logging |
-| `terminal.js`, `dashboard.js`, `ink-dashboard.js`, `heatmap.js` | Terminal output and Ink TUI |
+2. `proxy.rs` routes status and local-only paths.
+3. `request.rs` buffers the body and starts the request pipeline.
+4. `scheduler.rs` applies the concurrency limit and rolling RPM window.
+5. `upstream.rs` forwards the request to NVIDIA NIM.
+6. `retry.rs` applies cooldown and backoff after retryable failures.
+7. `adaptive.rs` adjusts the effective rate after 429 responses and successful requests.
+8. `response.rs` streams or returns the final response.
 
 ## Scheduling
 
@@ -40,11 +32,11 @@ Rate limiting and concurrency are independent:
 - The FIFO queue holds requests until either a dispatch slot or concurrency slot becomes available.
 - Retries consume rate slots like initial attempts.
 
-The scheduler is shared by every client connected to one NimGuard process.
+The scheduler is shared by every client connected to one NimGuard process. It is a `Mutex`-protected struct with `Notify` for slot wakeups; `SlotGuard` uses `Drop` for exactly-once slot release.
 
 ## Retries
 
-NimGuard retries 429 and configured transient errors. It uses `Retry-After` when present, then bounded exponential backoff with jitter.
+NimGuard retries 429 and configured transient errors (`408`, `429`, `500`, `502`, `503`, `504`). It uses `Retry-After` when present, then bounded exponential backoff with jitter.
 
 Retries stop when the attempt limit is reached or the client disconnects.
 
@@ -92,3 +84,11 @@ The state file defaults to `./nimguard-state.json`.
 - Keys and prompt contents are not logged.
 - Loopback binding is the default.
 - External binding requires `ALLOW_NETWORK_BIND=true`.
+
+## Terminal UI
+
+The interactive dashboard uses Ratatui + crossterm with a `tokio::select!` event loop (1 Hz tick + crossterm keys + mpsc log sink). Text and JSON log modes do not instantiate the TUI.
+
+## JSON schema
+
+All `GET /_/status` snapshot structs use `#[serde(rename_all = "camelCase")]` so the output is byte-compatible with the original Node.js implementation.

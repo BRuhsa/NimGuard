@@ -27,13 +27,6 @@ nimguard-state.json
 *.sqlite3
 .db
 
-# Node.js
-node_modules/
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-pnpm-debug.log*
-
 # IDE and editor
 .idea/
 .vscode/
@@ -45,7 +38,7 @@ pnpm-debug.log*
 .settings/
 *.code-workspace
 
-# Build outputs and caches (language-agnostic)
+# Build outputs and caches
 build/
 dist/
 out/
