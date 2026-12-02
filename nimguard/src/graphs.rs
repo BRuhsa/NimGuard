@@ -35,7 +35,7 @@ pub fn sparkline(values: &[u64]) -> String {
         return String::new();
     }
     let max = values.iter().max().copied().unwrap_or(0);
-    if max <= 0 {
+    if max == 0 {
         return SPARKLINE_CHARS
             .chars()
             .next()
