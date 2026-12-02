@@ -28,7 +28,7 @@ const RED: &str = "\u{001b}[31m";
 /// Block for a request count: idle uses the dim lower block, everything else
 /// the full block colored by intensity.
 fn paint(count: u64, color: bool) -> String {
-    if count <= 0 {
+    if count == 0 {
         if color {
             format!("{}{}{}", IDLE, IDLE_BLOCK, RESET)
         } else {
