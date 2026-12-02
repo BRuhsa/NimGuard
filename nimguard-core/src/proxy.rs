@@ -222,6 +222,7 @@ async fn handle_request(
             &mut *adaptive_guard,
             &mut *metrics_guard,
             upstream_client,
+            config.max_retries,
             &method,
             &path,
             body_bytes,

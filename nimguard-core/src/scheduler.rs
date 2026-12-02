@@ -151,8 +151,12 @@ impl std::fmt::Debug for SlotGuard {
 }
 
 /// A queue entry waiting for a dispatch slot.
+///
+/// Each entry carries a unique `id` so that a disconnected client can remove
+/// *its own* entry from the queue instead of matching on the request string
+/// (which could match a different, duplicate request).
 struct QueueEntry {
-    request: String,
+    id: u64,
     tx: oneshot::Sender<SlotGuard>,
 }
 
@@ -313,6 +317,9 @@ impl SchedulerInner {
 /// Try to dispatch queued requests while slots are available.
 /// Sends `SlotGuard`s to queued waiters via their oneshot channels.
 /// Returns the delay (in ms) until the next possible dispatch, or None.
+///
+/// If a queued receiver has already dropped (client disconnected), the slot
+/// taken for it is reverted so no concurrency slot is leaked.
 fn drain_locked(inner: &Arc<SchedulerInner>, state: &mut SchedulerState) -> Option<u64> {
     let mut delay = None;
     while !state.queue.is_empty() && state._slot_available() {
@@ -325,7 +332,21 @@ fn drain_locked(inner: &Arc<SchedulerInner>, state: &mut SchedulerState) -> Opti
             slot_id: state.next_slot_id,
         };
         state.next_slot_id += 1;
-        let _ = entry.tx.send(guard);
+        match entry.tx.send(guard) {
+            Ok(()) => {} // slot delivered; the receiver now owns it
+            Err(_guard) => {
+                // Receiver is gone: the client disconnected before receiving
+                // the slot. Revert the slot/dispatch accounting so we do not
+                // leak a concurrency slot or inflate the dispatched stat.
+                if state.in_flight > 0 {
+                    state.in_flight -= 1;
+                }
+                state.stats.dispatched = state.stats.dispatched.saturating_sub(1);
+                state.stats.dequeued = state.stats.dequeued.saturating_sub(1);
+                state.timestamps.pop_back();
+                continue;
+            }
+        }
     }
     if !state.queue.is_empty() {
         let d = state.ms_until_next_slot();
@@ -368,7 +389,7 @@ impl Scheduler {
     /// available and the queue has room, the request is queued and the future
     /// resolves when a slot frees up. Returns `Err(SchedulerError::QueueFull)`
     /// if the queue is full.
-    pub async fn acquire(&self, request: String) -> Result<SlotGuard, SchedulerError> {
+    pub async fn acquire(&self) -> Result<SlotGuard, SchedulerError> {
         let inner = Arc::clone(&self.inner);
 
         // Fast path: try synchronously under the lock.
@@ -393,8 +414,7 @@ impl Scheduler {
         // Slow path: queue and wait.
         loop {
             let (tx, rx) = oneshot::channel();
-            let request_clone = request.clone();
-            {
+            let entry_id = {
                 let mut state = inner.state.lock().unwrap();
                 // Re-check after locking: a release may have drained the queue.
                 if state._slot_available() {
@@ -411,13 +431,13 @@ impl Scheduler {
                     state.stats.rejected += 1;
                     return Err(SchedulerError::QueueFull);
                 }
-                state.queue.push_back(QueueEntry {
-                    request: request_clone,
-                    tx,
-                });
+                let entry_id = state.next_slot_id;
+                state.next_slot_id += 1;
+                state.queue.push_back(QueueEntry { id: entry_id, tx });
                 let delay = state.ms_until_next_slot().max(1);
                 state.pending_drain_deadline = Some(state.now_ms() + delay);
-            }
+                entry_id
+            };
             inner.slot_notify.notify_waiters();
 
             let wait_ms = {
@@ -431,11 +451,10 @@ impl Scheduler {
                         Ok(guard) => return Ok(guard),
                         Err(_) => {
                             // Channel closed; remove our entry from the queue if still there.
+                            // Match by unique entry id so a duplicate request string
+                            // cannot cause us to remove the wrong queue entry.
                             let mut state = inner.state.lock().unwrap();
-                            if let Some(pos) = state
-                                .queue
-                                .iter()
-                                .position(|e| e.request == request)
+                            if let Some(pos) = state.queue.iter().position(|e| e.id == entry_id)
                             {
                                 state.queue.remove(pos);
                                 state.stats.cancelled += 1;
@@ -487,6 +506,18 @@ impl Scheduler {
     pub fn clear_cooldown(&self) {
         let mut state = self.inner.state.lock().unwrap();
         state.cooldown_until = 0;
+    }
+
+    /// Change the target dispatch rate at runtime.
+    ///
+    /// Recomputes the rolling-window token budget and minimum interval from
+    /// the new RPM while preserving the window size. In-flight and queued
+    /// requests are unaffected; only future dispatches use the new rate.
+    pub fn set_target_rpm(&self, rpm: u32) {
+        let rpm = rpm.max(1);
+        let mut state = self.inner.state.lock().unwrap();
+        state.target_rate_per_window = usize::max(1, ((rpm as u64) * state.window_ms / 60000) as usize);
+        state.target_interval_ms = state.window_ms as f64 / state.target_rate_per_window as f64;
     }
 
     /// Milliseconds remaining in the current cooldown (0 if none).
@@ -562,7 +593,7 @@ mod tests {
     async fn dispatches_first_request_immediately() {
         let clock = FakeClock::new(0);
         let sched = Scheduler::new(clock.clone(), 60, 1, 10, 60000);
-        let slot = sched.acquire("req-1".to_string()).await.unwrap();
+        let slot = sched.acquire().await.unwrap();
         assert_eq!(sched.in_flight_count(), 1);
         slot.release();
     }
@@ -573,7 +604,7 @@ mod tests {
         // 60 RPM => one slot per 1000 ms
         let sched = Scheduler::new(clock.clone(), 60, 100, 10, 60000);
 
-        let s1 = sched.acquire("id-1".to_string()).await.unwrap();
+        let s1 = sched.acquire().await.unwrap();
         let snap = sched.snapshot();
         assert_eq!(sched.available_rate_slots(), snap.target_rate_per_window - 1);
 
@@ -581,7 +612,7 @@ mod tests {
         // Spawn so the future runs concurrently and can be resolved by release().
         let sched_clone = sched.clone();
         let p2_task = tokio::spawn(async move {
-            sched_clone.acquire("id-2".to_string()).await
+            sched_clone.acquire().await
         });
         tokio::task::yield_now().await; // let p2_task run and queue
         assert_eq!(sched.queue_depth(), 1);
@@ -609,7 +640,7 @@ mod tests {
         let mut slots = Vec::new();
         let slots_needed = sched.snapshot().target_rate_per_window as usize;
         for i in 0..slots_needed {
-            let s = sched.acquire(format!("id-{i}").to_string()).await.unwrap();
+            let s = sched.acquire().await.unwrap();
             slots.push(s);
             clock.advance(sched.snapshot().target_interval_ms as u64);
         }
@@ -630,15 +661,15 @@ mod tests {
         let clock = FakeClock::new(0);
         let sched = Scheduler::new(clock.clone(), 1000, 2, 10, 60000);
 
-        let s1 = sched.acquire("id-1".to_string()).await.unwrap();
+        let s1 = sched.acquire().await.unwrap();
         clock.advance(sched.snapshot().target_interval_ms as u64);
-        let s2 = sched.acquire("id-2".to_string()).await.unwrap();
+        let s2 = sched.acquire().await.unwrap();
         assert_eq!(sched.in_flight_count(), 2);
 
         // Third should queue (concurrency full). Spawn so it runs concurrently.
         let sched_clone = sched.clone();
         let p3_task = tokio::spawn(async move {
-            sched_clone.acquire("id-3".to_string()).await
+            sched_clone.acquire().await
         });
         tokio::task::yield_now().await;
         assert_eq!(sched.queue_depth(), 1);
@@ -658,21 +689,21 @@ mod tests {
         let clock = FakeClock::new(0);
         let sched = Scheduler::new(clock.clone(), 1000, 1, 2, 60000);
 
-        let s1 = sched.acquire("id-1".to_string()).await.unwrap();
+        let s1 = sched.acquire().await.unwrap();
         // Spawn queued acquires so they run concurrently.
         let sched_clone = sched.clone();
         let p2_task = tokio::spawn(async move {
-            sched_clone.acquire("id-2".to_string()).await
+            sched_clone.acquire().await
         }); // queues
         let sched_clone = sched.clone();
         let p3_task = tokio::spawn(async move {
-            sched_clone.acquire("id-3".to_string()).await
+            sched_clone.acquire().await
         }); // queues (queue now full at 2)
         tokio::task::yield_now().await;
         assert_eq!(sched.queue_depth(), 2);
 
         // Fourth should be rejected
-        let err = sched.acquire("id-4".to_string()).await.unwrap_err();
+        let err = sched.acquire().await.unwrap_err();
         assert!(matches!(err, SchedulerError::QueueFull));
         assert_eq!(err.status_code(), 503);
 
@@ -693,14 +724,14 @@ mod tests {
         let clock = FakeClock::new(0);
         let sched = Scheduler::new(clock.clone(), 1000, 10, 10, 60000);
 
-        let s1 = sched.acquire("id-1".to_string()).await.unwrap();
+        let s1 = sched.acquire().await.unwrap();
         sched.pause(5000);
 
         // Even though rate slots are available, cooldown blocks dispatch.
         // Spawn so the future runs concurrently.
         let sched_clone = sched.clone();
         let p2_task = tokio::spawn(async move {
-            sched_clone.acquire("id-2".to_string()).await
+            sched_clone.acquire().await
         });
         tokio::task::yield_now().await;
         assert_eq!(sched.queue_depth(), 1);
@@ -749,7 +780,7 @@ mod tests {
         let clock = FakeClock::new(0);
         let sched = Scheduler::new(clock.clone(), 1000, 10, 10, 60000);
 
-        let s1 = sched.acquire("id-1".to_string()).await.unwrap();
+        let s1 = sched.acquire().await.unwrap();
         assert_eq!(sched.snapshot().stats.dispatched, 1);
         s1.release();
         sched.record_outcome(true);
@@ -764,11 +795,11 @@ mod tests {
         let clock = FakeClock::new(0);
         let sched = Scheduler::new(clock.clone(), 60, 1, 0, 60000);
 
-        let s1 = sched.acquire("id-1".to_string()).await.unwrap();
+        let s1 = sched.acquire().await.unwrap();
         assert_eq!(sched.queue_depth(), 0);
 
         // With no queue configured, the second request is rejected immediately
-        let err = sched.acquire("id-2".to_string()).await.unwrap_err();
+        let err = sched.acquire().await.unwrap_err();
         assert!(matches!(err, SchedulerError::QueueFull));
         assert_eq!(err.status_code(), 503);
         assert_eq!(sched.queue_depth(), 0);
@@ -777,7 +808,7 @@ mod tests {
         // A free slot after the pacing interval makes it accept again
         s1.release();
         clock.advance(1000);
-        let s2 = sched.acquire("id-3".to_string()).await.unwrap();
+        let s2 = sched.acquire().await.unwrap();
         s2.release();
     }
 
@@ -853,5 +884,25 @@ mod tests {
         assert_eq!(snap.max_in_flight, 2);
         assert_eq!(snap.max_queued, 10);
         assert_eq!(snap.window_ms, 60000);
+    }
+
+    #[test]
+    fn set_target_rpm_recomputes_window_budget() {
+        let clock = FakeClock::new(0);
+        let sched = Scheduler::new(clock.clone(), 30, 2, 10, 60000);
+        // 30 RPM over 60s => 30 tokens per window, 2000 ms interval.
+        assert_eq!(sched.snapshot().target_rate_per_window, 30);
+        assert_eq!(sched.snapshot().target_interval_ms, 2000.0);
+
+        sched.set_target_rpm(60);
+        let snap = sched.snapshot();
+        assert_eq!(snap.target_rate_per_window, 60);
+        assert_eq!(snap.target_interval_ms, 1000.0);
+
+        // Clamped to at least 1 token per window.
+        sched.set_target_rpm(1);
+        let snap = sched.snapshot();
+        assert_eq!(snap.target_rate_per_window, 1);
+        assert_eq!(snap.target_interval_ms, 60000.0);
     }
 }

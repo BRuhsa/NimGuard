@@ -882,16 +882,16 @@ dependencies = [
 ]
 
 [[package]]
-name = "nimguard-cli"
+name = "nimguard"
 version = "1.0.0"
 dependencies = [
  "crossterm",
  "nimguard-core",
- "nimguard-tui",
  "ratatui",
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "unicode-width",
  "url",
 ]
 
@@ -914,19 +914,6 @@ dependencies = [
  "tracing",
  "unicode-width",
  "url",
-]
-
-[[package]]
-name = "nimguard-tui"
-version = "1.0.0"
-dependencies = [
- "crossterm",
- "nimguard-core",
- "ratatui",
- "tokio",
- "tracing",
- "tracing-subscriber",
- "unicode-width",
 ]
 
 [[package]]

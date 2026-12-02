@@ -253,6 +253,7 @@ pub async fn handle_api_request<C: Clock + Default>(
     adaptive: &mut AdaptiveRateController,
     metrics: &mut Metrics<C>,
     upstream: &UpstreamClient,
+    max_retries: u32,
     method: &str,
     path: &str,
     body: Option<Vec<u8>>,
@@ -261,8 +262,7 @@ pub async fn handle_api_request<C: Clock + Default>(
     let mut run = RequestRun::with_clock(method, path, clock);
 
     // --- 1. Schedule: rate limiter + concurrency gate + bounded FIFO queue ---
-    let request_id = format!("{method} {path}");
-    let slot = match scheduler.acquire(request_id).await {
+    let slot = match scheduler.acquire().await {
         Ok(slot) => slot,
         Err(SchedulerError::QueueFull) => {
             metrics.record_queue_rejection();
@@ -288,21 +288,32 @@ pub async fn handle_api_request<C: Clock + Default>(
             return PipelineResult::ClientGone;
         }
         Err(err) => {
-            return PipelineResult::Response(ProxyResponse {
-                status_code: 500,
-                headers: vec![
-                    ("content-type".to_string(), "application/json".to_string()),
-                    ("content-length".to_string(), format!("{}", err.to_string().len()).to_string()),
-                ],
-                body: format!(r#"{{"error":{{"message":"Scheduler error: {err}","type":"server_error","code":"scheduler_error"}}}} "#).into_bytes(),
-            });
+            return match ProxyResponse::error(
+                500,
+                &format!("Scheduler error: {err}"),
+                "server_error",
+                "scheduler_error",
+            ) {
+                Ok(resp) => PipelineResult::Response(resp),
+                // Serialize cannot fail for this payload; fall back to a minimal
+                // body if it ever does.
+                Err(_) => PipelineResult::Response(ProxyResponse {
+                    status_code: 500,
+                    headers: vec![
+                        ("content-type".to_string(), "application/json".to_string()),
+                        ("content-length".to_string(), "2".to_string()),
+                    ],
+                    body: b"{}".to_vec(),
+                }),
+            };
         }
     };
     run.set_slot(slot);
     run.begin_attempt(metrics);
 
     // --- 2. Dispatch upstream, retrying per policy ---
-    let result = dispatch(scheduler, adaptive, metrics, upstream, &mut run, body).await;
+    let result =
+        dispatch(scheduler, adaptive, metrics, upstream, max_retries, &mut run, body).await;
 
     // --- 3. Settle and build response ---
     let response = match &result {
@@ -348,11 +359,11 @@ async fn dispatch<C: Clock + Default>(
     adaptive: &mut AdaptiveRateController,
     metrics: &mut Metrics<C>,
     upstream: &UpstreamClient,
+    max_retries: u32,
     run: &mut RequestRun<C>,
     body: Option<Vec<u8>>,
 ) -> PipelineResult {
     let mut attempt = 0u32;
-    let max_retries = 3u32;
 
     loop {
         match upstream.request(
@@ -434,6 +445,22 @@ async fn dispatch<C: Clock + Default>(
                     1000,
                     30000,
                 );
+
+                if !decision.retryable {
+                    // Exhausted retries on a transport error (respects max_retries).
+                    run.retries = attempt;
+                    return PipelineResult::Response(ProxyResponse {
+                        status_code: 502,
+                        headers: vec![
+                            ("content-type".to_string(), "application/json".to_string()),
+                        ],
+                        body: format!(
+                            r#"{{"error":{{"message":"Upstream request failed: {}","type":"upstream_error"}}}}"#,
+                            err
+                        )
+                        .into_bytes(),
+                    });
+                }
 
                 metrics.record_retry();
                 attempt += 1;

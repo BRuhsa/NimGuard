@@ -20,11 +20,10 @@ standard library plus `tokio`, `reqwest`, `serde`, `tracing`, `thiserror`,
   `request.rs` (RequestRun pipeline, exactly-once settle), `proxy.rs`
   (hyper HTTP listener + routing), `persistence.rs` (atomic versioned JSON
   state)
-- `nimguard-cli/` — binary crate: `src/main.rs` (entry point, proxy + TUI
+- `nimguard/` — binary crate: `src/main.rs` (entry point, proxy + TUI
   startup, graceful shutdown), `src/parse_args.rs` (flag parsing, --help,
-  nearest-flag suggestions)
-- `nimguard-tui/` — Ratatui terminal dashboard: `src/main.rs`, `src/lib.rs`,
-  `src/app.rs` (app state, tokio::select! event loop, all widgets)
+  nearest-flag suggestions), `src/lib.rs` + `src/app.rs` etc. (Ratatui
+  terminal dashboard: app state, tokio::select! event loop, all widgets)
 - `docs/` — architecture, decisions, roadmap, troubleshooting
 - Root: `Cargo.toml`, `.env.example`, `.gitignore`, `.editorconfig`,
   `.gitattributes`, `LICENSE`, `README.md`, `CHANGELOG.md`,
@@ -34,12 +33,12 @@ standard library plus `tokio`, `reqwest`, `serde`, `tracing`, `thiserror`,
 ## Setup and execution commands
 
 - `cargo build` — build the workspace (debug)
-- `cargo build --release` — build the `nimguard-cli` release binary
-- `target/release/nimguard-cli.exe` — start the proxy (requires `.env` with
-  `NIM_API_KEY`) (Windows); `./target/release/nimguard-cli` (Linux/macOS)
-- `target/release/nimguard-cli.exe --help` — print CLI usage and every
+- `cargo build --release` — build the `nimguard` release binary
+- `target/release/nimguard.exe` — start the proxy (requires `.env` with
+  `NIM_API_KEY`) (Windows); `./target/release/nimguard` (Linux/macOS)
+- `target/release/nimguard.exe --help` — print CLI usage and every
   setting (works without `.env`)
-- `target/release/nimguard-cli.exe --json` — force JSON logs (default when
+- `target/release/nimguard.exe --json` — force JSON logs (default when
   output is piped; an interactive terminal gets readable text plus a
   startup dashboard)
 - `cargo test` — run the mock-based test suite

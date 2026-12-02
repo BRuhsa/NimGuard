@@ -464,7 +464,7 @@ pub fn usage(color: bool) -> String {
     let heading = |text: &str| styler.bold(text);
 
     let mut lines: Vec<String> = Vec::new();
-    lines.push(format!("{} v{} — rate-limit proxy for NVIDIA NIM", styler.bold("NimGuard"), env!("CARGO_PKG_VERSION")));
+    lines.push(format!("{} v{} ΓÇö rate-limit proxy for NVIDIA NIM", styler.bold("NimGuard"), env!("CARGO_PKG_VERSION")));
     lines.push(String::new());
     lines.push(heading("Usage:"));
     lines.push("  nguard [options]".to_string());

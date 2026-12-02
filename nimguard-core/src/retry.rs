@@ -268,7 +268,8 @@ pub fn decide_retry(
 }
 
 /// Error returned when the maximum number of retries is exceeded.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, thiserror::Error)]
+#[error("MaxRetriesExceededError")]
 pub struct MaxRetriesExceededError {
     pub attempts: u32,
     pub last_status: Option<u16>,
@@ -286,14 +287,6 @@ impl MaxRetriesExceededError {
         502
     }
 }
-
-impl std::fmt::Display for MaxRetriesExceededError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "MaxRetriesExceededError")
-    }
-}
-
-impl std::error::Error for MaxRetriesExceededError {}
 
 #[cfg(test)]
 mod tests {

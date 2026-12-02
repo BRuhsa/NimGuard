@@ -1,4 +1,4 @@
-//! `nimguard-cli` binary entry point.
+//! `nimguard` binary entry point.
 //!
 //! Parses arguments, resolves the presentation mode, loads configuration,
 //! builds all core components, starts the HTTP proxy server, and (when in
@@ -14,7 +14,6 @@ use std::time::{Duration, Instant};
 
 use crossterm::execute;
 use crossterm::terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode};
-use nimguard_cli::parse_args::{self, parse_args, resolve_mode, usage, Mode, ParseArgsOpts};
 use nimguard_core::adaptive::AdaptiveRateController;
 use nimguard_core::config::{load_config, load_dot_env, Config};
 use nimguard_core::heatmap::RequestHeatmap;
@@ -24,13 +23,20 @@ use nimguard_core::proxy::create_proxy;
 use nimguard_core::scheduler::{Scheduler, SystemClock};
 use nimguard_core::terminal::color_enabled;
 use nimguard_core::upstream::UpstreamClient;
-use nimguard_tui::app::App;
 use tokio::sync::mpsc;
 use tracing_subscriber::{prelude::*, EnvFilter};
 
+mod app;
+mod graphs;
+mod theme;
+mod widgets;
+mod parse_args;
+use crate::app::App;
+use crate::parse_args::{resolve_mode, usage, Mode, ParseArgsOpts};
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let opts = parse_args(&args);
+    let opts = parse_args::parse_args(&args);
 
     if opts.help {
         println!("{}", usage(color_enabled(std::io::stdout().is_terminal())));
@@ -52,7 +58,7 @@ fn main() {
             if arg.starts_with('-') {
                 let suggestion = parse_args::nearest_flag(arg);
                 let suffix = suggestion
-                    .map(|s| format!(" — did you mean `{s}`?"))
+                    .map(|s| format!(" ΓÇö did you mean `{s}`?"))
                     .unwrap_or_default();
                 eprintln!("error: unknown option `{arg}`{suffix}");
             }
@@ -65,7 +71,7 @@ fn main() {
     let env_format = std::env::var("LOG_FORMAT").unwrap_or_default();
     let mode = resolve_mode(&opts, tty, &env_format);
 
-    // ── Load .env + apply CLI overrides ────────────────────────────────
+    // ΓöÇΓöÇ Load .env + apply CLI overrides ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
     let mut env = HashMap::new();
     for (k, v) in std::env::vars() {
         env.insert(k, v);
@@ -76,7 +82,7 @@ fn main() {
         env.insert(key.clone(), value.clone());
     }
 
-    // ── Load and validate configuration ────────────────────────────────
+    // ΓöÇΓöÇ Load and validate configuration ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
     let config = match load_config(&env) {
         Ok(c) => c,
         Err(err) => {
@@ -92,7 +98,7 @@ fn main() {
         eprintln!("warning: {warning}");
     }
 
-    // ── Network-bind guard ─────────────────────────────────────────────
+    // ΓöÇΓöÇ Network-bind guard ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
     let is_external = config.listen_host == "0.0.0.0"
         || config.listen_host == "::"
         || config.listen_host.is_empty();
@@ -104,10 +110,10 @@ fn main() {
         std::process::exit(1);
     }
 
-    // ── Logging / tracing ──────────────────────────────────────────────
+    // ΓöÇΓöÇ Logging / tracing ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
     let log_rx = setup_logging(&config, mode == Mode::Json);
 
-    // ── Build components ───────────────────────────────────────────────
+    // ΓöÇΓöÇ Build components ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
     let started_at = Instant::now();
     let clock = SystemClock;
     let scheduler = Scheduler::new(
@@ -157,7 +163,7 @@ fn main() {
         logger,
     );
 
-    // ── Runtime ────────────────────────────────────────────────────────
+    // ΓöÇΓöÇ Runtime ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -238,7 +244,7 @@ async fn run_proxy(
         "proxy listening"
     );
 
-    // ── Dashboard / TUI mode ───────────────────────────────────────────
+    // ΓöÇΓöÇ Dashboard / TUI mode ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
     if matches!(mode, Mode::Dashboard) {
         let app = App::new(
             config,
@@ -278,7 +284,7 @@ async fn run_proxy(
             println!("  Status       {origin}/_/status");
             println!("  Upstream     {}", config.base_url);
             println!("  Rate budget  {target_rpm} RPM target / {assumed_ceiling} effective ceiling");
-            println!("  Concurrency  {} in flight · queue {}", config.max_in_flight, config.max_queued);
+            println!("  Concurrency  {} in flight ┬╖ queue {}", config.max_in_flight, config.max_queued);
             println!("  API key      configured (injected upstream; never logged)");
             println!("  Persistence  {}", if config.persistence_enabled { &config.persistence_path } else { "disabled" });
             println!("");

@@ -4,13 +4,12 @@ NimGuard v1.0.0 is a Rust HTTP proxy for OpenAI-compatible NVIDIA NIM clients.
 
 ## Project layout
 
-NimGuard is a Cargo workspace with three crates:
+NimGuard is a Cargo workspace with two crates:
 
 | Crate | Responsibility |
 |---|---|
 | `nimguard-core` | Library: scheduler, adaptive, metrics, upstream, proxy, request, retry, response, persistence, heatmap, config, logger, terminal |
-| `nimguard-cli` | Binary: argument parsing (`parse_args`), mode resolution, main loop, proxy + TUI startup, graceful shutdown |
-| `nimguard-tui` | Ratatui terminal dashboard: app state, `tokio::select!` event loop, all widgets |
+| `nimguard` | Binary entry point + Ratatui terminal dashboard: argument parsing (`parse_args`), mode resolution, main loop, proxy + TUI startup, graceful shutdown, app state, `tokio::select!` event loop, all widgets |
 
 ## Request flow
 

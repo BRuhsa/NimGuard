@@ -4,7 +4,7 @@ NimGuard v1.0.0
 
 ## NimGuard will not start
 
-Run `target/release/nimguard-cli.exe --help` to confirm the CLI.
+Run `target/release/nimguard.exe --help` to confirm the CLI.
 
 If the configuration error names `NIM_API_KEY`, copy the key template and set a raw key:
 
@@ -42,7 +42,7 @@ If `metrics.attempts` does not increase, the client is bypassing NimGuard.
 With `TARGET_RPM=30`, dispatches are spaced by about two seconds. Lower or raise `TARGET_RPM` as needed:
 
 ```bash
-target/release/nimguard-cli.exe --target-rpm 15
+target/release/nimguard.exe --target-rpm 15
 ```
 
 NimGuard will not dispatch above the effective RPM ceiling.
@@ -70,7 +70,7 @@ MAX_QUEUED=0
 Stop the existing process or choose another port:
 
 ```bash
-target/release/nimguard-cli.exe --port 9000
+target/release/nimguard.exe --port 9000
 ```
 
 ## JSON logs or no dashboard
@@ -78,9 +78,9 @@ target/release/nimguard-cli.exe --port 9000
 Interactive terminals use the dashboard by default. Piped output uses JSON.
 
 ```bash
-target/release/nimguard-cli.exe --dashboard
-target/release/nimguard-cli.exe --text
-target/release/nimguard-cli.exe --json
+target/release/nimguard.exe --dashboard
+target/release/nimguard.exe --text
+target/release/nimguard.exe --json
 ```
 
 ## TUI rendering

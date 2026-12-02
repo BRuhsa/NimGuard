@@ -25,13 +25,13 @@ NIM_API_KEY=nvapi-your-key
 Start NimGuard:
 
 ```bash
-target/release/nimguard-cli.exe
+target/release/nimguard.exe
 ```
 
 (on Windows) or
 
 ```bash
-./target/release/nimguard-cli
+./target/release/nimguard
 ```
 
 (on Linux/macOS).
@@ -105,10 +105,10 @@ automatically with `cargo build --release`.
 ## Command line
 
 ```bash
-target/release/nimguard-cli.exe [options]
+target/release/nimguard.exe [options]
 ```
 
-Run `target/release/nimguard-cli.exe --help` for all options.
+Run `target/release/nimguard.exe --help` for all options.
 
 | Option | Description |
 |---|---|
@@ -123,13 +123,14 @@ Run `target/release/nimguard-cli.exe --help` for all options.
 | `--text` | Human-readable scrolling logs |
 | `--json` | JSON Lines logs |
 | `--quiet` | Suppress startup banner and dashboard |
+| `--no-banner` | Suppress only the startup banner |
 | `--env-file <path>` | Load a different environment file |
 
 Examples:
 
 ```bash
-target/release/nimguard-cli.exe --port 9000 --target-rpm 15
-target/release/nimguard-cli.exe --json
+target/release/nimguard.exe --port 9000 --target-rpm 15
+target/release/nimguard.exe --json
 ```
 
 ## Configuration
