@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use tokio::sync::{Notify, oneshot};
+use tokio::sync::{oneshot, Notify};
 
 /// A source of milliseconds-since-epoch time.
 pub trait Clock: Send + Sync {
@@ -146,7 +146,9 @@ impl SlotGuard {
 
 impl std::fmt::Debug for SlotGuard {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("SlotGuard").field("slot_id", &self.slot_id).finish()
+        f.debug_struct("SlotGuard")
+            .field("slot_id", &self.slot_id)
+            .finish()
     }
 }
 
@@ -275,7 +277,8 @@ impl SchedulerInner {
         max_queued: usize,
         window_ms: u64,
     ) -> Arc<Self> {
-        let target_rate_per_window = usize::max(1, ((target_rpm as u64) * window_ms / 60000) as usize);
+        let target_rate_per_window =
+            usize::max(1, ((target_rpm as u64) * window_ms / 60000) as usize);
         let target_interval_ms = window_ms as f64 / target_rate_per_window as f64;
         let state = SchedulerState {
             clock,
@@ -379,7 +382,13 @@ impl Scheduler {
         max_queued: usize,
         window_ms: u64,
     ) -> Self {
-        let inner = SchedulerInner::new(Box::new(clock), target_rpm, max_in_flight, max_queued, window_ms);
+        let inner = SchedulerInner::new(
+            Box::new(clock),
+            target_rpm,
+            max_in_flight,
+            max_queued,
+            window_ms,
+        );
         Self { inner }
     }
 
@@ -516,7 +525,8 @@ impl Scheduler {
     pub fn set_target_rpm(&self, rpm: u32) {
         let rpm = rpm.max(1);
         let mut state = self.inner.state.lock().unwrap();
-        state.target_rate_per_window = usize::max(1, ((rpm as u64) * state.window_ms / 60000) as usize);
+        state.target_rate_per_window =
+            usize::max(1, ((rpm as u64) * state.window_ms / 60000) as usize);
         state.target_interval_ms = state.window_ms as f64 / state.target_rate_per_window as f64;
     }
 
@@ -547,7 +557,12 @@ impl Scheduler {
     pub fn available_rate_slots(&self) -> usize {
         let mut state = self.inner.state.lock().unwrap();
         state._evict_stale();
-        usize::max(0, state.target_rate_per_window.saturating_sub(state.timestamps.len()))
+        usize::max(
+            0,
+            state
+                .target_rate_per_window
+                .saturating_sub(state.timestamps.len()),
+        )
     }
 
     /// Record the outcome of a completed request for metrics.
@@ -575,7 +590,9 @@ impl Scheduler {
             queue_depth: state.queue.len(),
             available_rate_slots: usize::max(
                 0,
-                state.target_rate_per_window.saturating_sub(state.timestamps.len()),
+                state
+                    .target_rate_per_window
+                    .saturating_sub(state.timestamps.len()),
             ),
             cooldown_remaining_ms: state.cooldown_until.saturating_sub(state.now_ms()),
             in_cooldown: state.cooldown_until > state.now_ms(),
@@ -606,14 +623,15 @@ mod tests {
 
         let s1 = sched.acquire().await.unwrap();
         let snap = sched.snapshot();
-        assert_eq!(sched.available_rate_slots(), snap.target_rate_per_window - 1);
+        assert_eq!(
+            sched.available_rate_slots(),
+            snap.target_rate_per_window - 1
+        );
 
         // Second request immediately: interval not elapsed, should queue.
         // Spawn so the future runs concurrently and can be resolved by release().
         let sched_clone = sched.clone();
-        let p2_task = tokio::spawn(async move {
-            sched_clone.acquire().await
-        });
+        let p2_task = tokio::spawn(async move { sched_clone.acquire().await });
         tokio::task::yield_now().await; // let p2_task run and queue
         assert_eq!(sched.queue_depth(), 1);
 
@@ -668,9 +686,7 @@ mod tests {
 
         // Third should queue (concurrency full). Spawn so it runs concurrently.
         let sched_clone = sched.clone();
-        let p3_task = tokio::spawn(async move {
-            sched_clone.acquire().await
-        });
+        let p3_task = tokio::spawn(async move { sched_clone.acquire().await });
         tokio::task::yield_now().await;
         assert_eq!(sched.queue_depth(), 1);
 
@@ -692,13 +708,9 @@ mod tests {
         let s1 = sched.acquire().await.unwrap();
         // Spawn queued acquires so they run concurrently.
         let sched_clone = sched.clone();
-        let p2_task = tokio::spawn(async move {
-            sched_clone.acquire().await
-        }); // queues
+        let p2_task = tokio::spawn(async move { sched_clone.acquire().await }); // queues
         let sched_clone = sched.clone();
-        let p3_task = tokio::spawn(async move {
-            sched_clone.acquire().await
-        }); // queues (queue now full at 2)
+        let p3_task = tokio::spawn(async move { sched_clone.acquire().await }); // queues (queue now full at 2)
         tokio::task::yield_now().await;
         assert_eq!(sched.queue_depth(), 2);
 
@@ -730,9 +742,7 @@ mod tests {
         // Even though rate slots are available, cooldown blocks dispatch.
         // Spawn so the future runs concurrently.
         let sched_clone = sched.clone();
-        let p2_task = tokio::spawn(async move {
-            sched_clone.acquire().await
-        });
+        let p2_task = tokio::spawn(async move { sched_clone.acquire().await });
         tokio::task::yield_now().await;
         assert_eq!(sched.queue_depth(), 1);
         assert!(sched.in_cooldown());
@@ -759,7 +769,7 @@ mod tests {
         assert_eq!(sched.snapshot().stats.cooldowns, 1);
 
         clock.advance(2000); // t = 2000, 3000 ms remain
-        // A longer pause must extend, not replace: max(5000, 2000 + 10000) = 12000.
+                             // A longer pause must extend, not replace: max(5000, 2000 + 10000) = 12000.
         sched.pause(10000);
         assert_eq!(sched.cooldown_remaining(), 10000);
         assert_eq!(sched.snapshot().stats.cooldowns, 2);
@@ -856,7 +866,7 @@ mod tests {
             sched.consume_rate_token(); // 60 tokens total
         }
         clock.advance(1000); // t=2000
-        // The t=0 token is evicted only when now > 0 + 60000.
+                             // The t=0 token is evicted only when now > 0 + 60000.
         assert_eq!(sched.ms_until_next_slot(), 60001 - 2000);
         clock.advance(58001); // t=60001: the t=0 token has just left the window
         assert_eq!(sched.ms_until_next_slot(), 0);

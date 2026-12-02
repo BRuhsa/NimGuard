@@ -240,25 +240,26 @@ fn coerce_value(flag: &str, ty: OverrideType, raw: &str) -> Result<String, Strin
         }
         OverrideType::Int => {
             if !raw.as_bytes().iter().all(|b| b.is_ascii_digit())
-                && !(raw.starts_with('-') && raw.len() > 1 && raw[1..].as_bytes().iter().all(|b| b.is_ascii_digit()))
+                && !(raw.starts_with('-')
+                    && raw.len() > 1
+                    && raw[1..].as_bytes().iter().all(|b| b.is_ascii_digit()))
             {
                 return Err(format!("{flag} expects an integer, got \"{raw}\""));
             }
             Ok(raw.parse::<i64>().unwrap().to_string())
         }
         OverrideType::Float => {
-            let n: f64 = raw.parse().map_err(|_| {
-                format!("{flag} expects a number, got \"{raw}\"")
-            })?;
+            let n: f64 = raw
+                .parse()
+                .map_err(|_| format!("{flag} expects a number, got \"{raw}\""))?;
             if !n.is_finite() {
                 return Err(format!("{flag} expects a number, got \"{raw}\""));
             }
             Ok(n.to_string())
         }
         OverrideType::Url => {
-            url::Url::parse(raw).map_err(|_| {
-                format!("{flag} expects a valid http(s) URL, got \"{raw}\"")
-            })?;
+            url::Url::parse(raw)
+                .map_err(|_| format!("{flag} expects a valid http(s) URL, got \"{raw}\""))?;
             Ok(raw.to_string())
         }
         OverrideType::Level => {
@@ -365,7 +366,8 @@ pub fn parse_args(argv: &[String]) -> ParseArgsOpts {
         }
 
         if arg == NO_PERSISTENCE {
-            opts.overrides.insert("PERSISTENCE_ENABLED".to_string(), "false".to_string());
+            opts.overrides
+                .insert("PERSISTENCE_ENABLED".to_string(), "false".to_string());
             i += 1;
             continue;
         }
@@ -428,14 +430,17 @@ pub fn parse_args(argv: &[String]) -> ParseArgsOpts {
                 None => {
                     i += 1;
                     if i >= argv.len() {
-                        opts.errors.push("--persistence expects a value".to_string());
+                        opts.errors
+                            .push("--persistence expects a value".to_string());
                         continue;
                     }
                     argv[i].as_str()
                 }
             };
-            opts.overrides.insert("PERSISTENCE_ENABLED".to_string(), "true".to_string());
-            opts.overrides.insert("PERSISTENCE_PATH".to_string(), value.to_string());
+            opts.overrides
+                .insert("PERSISTENCE_ENABLED".to_string(), "true".to_string());
+            opts.overrides
+                .insert("PERSISTENCE_PATH".to_string(), value.to_string());
             i += 1;
             continue;
         }
@@ -464,7 +469,11 @@ pub fn usage(color: bool) -> String {
     let heading = |text: &str| styler.bold(text);
 
     let mut lines: Vec<String> = Vec::new();
-    lines.push(format!("{} v{} ΓÇö rate-limit proxy for NVIDIA NIM", styler.bold("NimGuard"), env!("CARGO_PKG_VERSION")));
+    lines.push(format!(
+        "{} v{} ΓÇö rate-limit proxy for NVIDIA NIM",
+        styler.bold("NimGuard"),
+        env!("CARGO_PKG_VERSION")
+    ));
     lines.push(String::new());
     lines.push(heading("Usage:"));
     lines.push("  nguard [options]".to_string());
@@ -474,15 +483,32 @@ pub fn usage(color: bool) -> String {
     let flag_rows: Vec<(&str, &str)> = vec![
         ("-h, --help", "Show this help and exit"),
         ("-V, --version", "Print the version and exit"),
-        ("--dashboard", "Pinned bottom dashboard: banner, live counters, heatmap (TTY default)"),
-        ("--json", "Log one JSON object per line (files, CI, log shippers)"),
-        ("--text", "Scrolling human-readable log lines (no dashboard)"),
-        ("-q, --quiet", "No startup banner or dashboard; logs still flow"),
-        ("--env-file <path>", "Load configuration from <path> (default: .env)"),
+        (
+            "--dashboard",
+            "Pinned bottom dashboard: banner, live counters, heatmap (TTY default)",
+        ),
+        (
+            "--json",
+            "Log one JSON object per line (files, CI, log shippers)",
+        ),
+        (
+            "--text",
+            "Scrolling human-readable log lines (no dashboard)",
+        ),
+        (
+            "-q, --quiet",
+            "No startup banner or dashboard; logs still flow",
+        ),
+        (
+            "--env-file <path>",
+            "Load configuration from <path> (default: .env)",
+        ),
     ];
     lines.push(render_rows(&flag_rows, &styler));
     lines.push(String::new());
-    lines.push(heading("Configuration overrides (these win over .env and the environment):"));
+    lines.push(heading(
+        "Configuration overrides (these win over .env and the environment):",
+    ));
 
     let mut override_rows: Vec<(String, String)> = Vec::new();
     for spec in OVERRIDE_SPECS {
@@ -493,7 +519,10 @@ pub fn usage(color: bool) -> String {
             .chain(std::iter::once(spec.flag))
             .map(|f| f.to_string())
             .collect();
-        override_rows.push((format!("{} {}", flags.join(", "), spec.arg), spec.desc.to_string()));
+        override_rows.push((
+            format!("{} {}", flags.join(", "), spec.arg),
+            spec.desc.to_string(),
+        ));
     }
     override_rows.push((
         "--persistence <path>".to_string(),
@@ -505,14 +534,24 @@ pub fn usage(color: bool) -> String {
     ));
     lines.push(render_rows_pairs(&override_rows, &styler));
     lines.push(String::new());
-    lines.push(heading("Environment (see .env.example; the flags above override these):"));
-    lines.push("  NIM_API_KEY          Required. NVIDIA NIM API key; never logged or committed.".to_string());
-    lines.push("  NIM_BASE_URL         Upstream base URL (default https://integrate.api.nvidia.com/v1)".to_string());
+    lines.push(heading(
+        "Environment (see .env.example; the flags above override these):",
+    ));
+    lines.push(
+        "  NIM_API_KEY          Required. NVIDIA NIM API key; never logged or committed."
+            .to_string(),
+    );
+    lines.push(
+        "  NIM_BASE_URL         Upstream base URL (default https://integrate.api.nvidia.com/v1)"
+            .to_string(),
+    );
     lines.push("  LISTEN_HOST, LISTEN_PORT".to_string());
     lines.push("                       Local endpoint (default 127.0.0.1:8765)".to_string());
     lines.push("  TARGET_RPM, ASSUMED_RPM_CEILING, SAFETY_MARGIN".to_string());
     lines.push("                       Rate budget".to_string());
-    lines.push("  MAX_IN_FLIGHT, MAX_QUEUED, MAX_RETRIES, BASE_BACKOFF_MS, MAX_BACKOFF_MS".to_string());
+    lines.push(
+        "  MAX_IN_FLIGHT, MAX_QUEUED, MAX_RETRIES, BASE_BACKOFF_MS, MAX_BACKOFF_MS".to_string(),
+    );
     lines.push("                       Concurrency, queue, and retry limits".to_string());
     lines.push("  REQUEST_TIMEOUT_MS   Upstream request timeout (default 60000)".to_string());
     lines.push("  LOG_LEVEL, LOG_FORMAT".to_string());
@@ -553,13 +592,21 @@ fn render_rows(rows: &[(&str, &str)], styler: &Styler) -> String {
 }
 
 fn render_rows_pairs(rows: &[(String, String)], styler: &Styler) -> String {
-    let width = rows.iter().map(|(label, _)| visible_length(label)).max().unwrap_or(0);
+    let width = rows
+        .iter()
+        .map(|(label, _)| visible_length(label))
+        .max()
+        .unwrap_or(0);
     let mut out = String::new();
     for (i, (label, desc)) in rows.iter().enumerate() {
         if i > 0 {
             out.push('\n');
         }
-        out.push_str(&format!("  {}  {}", styler.cyan(&pad_right(label, width)), desc));
+        out.push_str(&format!(
+            "  {}  {}",
+            styler.cyan(&pad_right(label, width)),
+            desc
+        ));
     }
     out
 }
@@ -609,11 +656,25 @@ mod tests {
     #[test]
     fn resolve_mode_picks_presentation_mode_with_clear_precedence() {
         assert_eq!(
-            resolve_mode(&ParseArgsOpts { json: true, ..Default::default() }, true, ""),
+            resolve_mode(
+                &ParseArgsOpts {
+                    json: true,
+                    ..Default::default()
+                },
+                true,
+                ""
+            ),
             Mode::Json
         );
         assert_eq!(
-            resolve_mode(&ParseArgsOpts { text: true, ..Default::default() }, true, ""),
+            resolve_mode(
+                &ParseArgsOpts {
+                    text: true,
+                    ..Default::default()
+                },
+                true,
+                ""
+            ),
             Mode::Text
         );
         assert_eq!(
@@ -628,11 +689,25 @@ mod tests {
             Mode::Dashboard
         );
         assert_eq!(
-            resolve_mode(&ParseArgsOpts { quiet: true, ..Default::default() }, true, ""),
+            resolve_mode(
+                &ParseArgsOpts {
+                    quiet: true,
+                    ..Default::default()
+                },
+                true,
+                ""
+            ),
             Mode::Text
         );
         assert_eq!(
-            resolve_mode(&ParseArgsOpts { quiet: true, ..Default::default() }, false, ""),
+            resolve_mode(
+                &ParseArgsOpts {
+                    quiet: true,
+                    ..Default::default()
+                },
+                false,
+                ""
+            ),
             Mode::Json
         );
         assert_eq!(
@@ -646,19 +721,34 @@ mod tests {
             ),
             Mode::Text
         );
-        assert_eq!(resolve_mode(&ParseArgsOpts::default(), true, "json"), Mode::Json);
-        assert_eq!(resolve_mode(&ParseArgsOpts::default(), true, "text"), Mode::Text);
-        assert_eq!(resolve_mode(&ParseArgsOpts::default(), true, ""), Mode::Dashboard);
-        assert_eq!(resolve_mode(&ParseArgsOpts::default(), false, ""), Mode::Json);
+        assert_eq!(
+            resolve_mode(&ParseArgsOpts::default(), true, "json"),
+            Mode::Json
+        );
+        assert_eq!(
+            resolve_mode(&ParseArgsOpts::default(), true, "text"),
+            Mode::Text
+        );
+        assert_eq!(
+            resolve_mode(&ParseArgsOpts::default(), true, ""),
+            Mode::Dashboard
+        );
+        assert_eq!(
+            resolve_mode(&ParseArgsOpts::default(), false, ""),
+            Mode::Json
+        );
     }
 
     #[test]
     fn parse_args_maps_override_flags_to_env_values() {
-        let opts = parse_args(&["--port".into(), "9000".into(), "--target-rpm=15".into(), "--log-level".into(), "DEBUG".into()]);
-        assert_eq!(
-            opts.overrides.get("LISTEN_PORT"),
-            Some(&"9000".to_string())
-        );
+        let opts = parse_args(&[
+            "--port".into(),
+            "9000".into(),
+            "--target-rpm=15".into(),
+            "--log-level".into(),
+            "DEBUG".into(),
+        ]);
+        assert_eq!(opts.overrides.get("LISTEN_PORT"), Some(&"9000".to_string()));
         assert_eq!(opts.overrides.get("TARGET_RPM"), Some(&"15".to_string()));
         assert_eq!(opts.overrides.get("LOG_LEVEL"), Some(&"debug".to_string()));
         assert!(opts.errors.is_empty());
@@ -675,7 +765,10 @@ mod tests {
             "http://localhost:1234/v1".into(),
         ]);
         assert_eq!(opts.overrides.get("LISTEN_PORT"), Some(&"9001".to_string()));
-        assert_eq!(opts.overrides.get("LISTEN_HOST"), Some(&"0.0.0.0".to_string()));
+        assert_eq!(
+            opts.overrides.get("LISTEN_HOST"),
+            Some(&"0.0.0.0".to_string())
+        );
         assert_eq!(
             opts.overrides.get("NIM_BASE_URL"),
             Some(&"http://localhost:1234/v1".to_string())
@@ -715,7 +808,14 @@ mod tests {
 
     #[test]
     fn parse_args_reports_invalid_override_values_as_errors() {
-        let opts = parse_args(&["--port".into(), "abc".into(), "--log-level".into(), "loud".into(), "--safety-margin".into(), "x".into()]);
+        let opts = parse_args(&[
+            "--port".into(),
+            "abc".into(),
+            "--log-level".into(),
+            "loud".into(),
+            "--safety-margin".into(),
+            "x".into(),
+        ]);
         assert_eq!(opts.errors.len(), 3);
         assert!(opts.errors[0].contains("--port expects an integer"));
         assert!(opts.errors[1].contains("--log-level expects one of"));
@@ -754,7 +854,10 @@ mod tests {
     #[test]
     fn nearest_flag_suggests_a_close_spelling_or_nothing_when_far_off() {
         assert_eq!(nearest_flag("--por"), Some("--port".to_string()));
-        assert_eq!(nearest_flag("--targt-rpm"), Some("--target-rpm".to_string()));
+        assert_eq!(
+            nearest_flag("--targt-rpm"),
+            Some("--target-rpm".to_string())
+        );
         assert_eq!(nearest_flag("--zzzzzzzz"), None);
     }
 
@@ -781,17 +884,20 @@ mod tests {
             "LOG_FORMAT",
             "TARGET_RPM",
         ] {
-            assert!(
-                text.contains(expected),
-                "usage should mention {expected}"
-            );
+            assert!(text.contains(expected), "usage should mention {expected}");
         }
     }
 
     #[test]
     fn usage_is_colorized_only_when_asked() {
-        assert!(!usage(false).contains('\u{1b}'), "plain help must have no ANSI codes");
-        assert!(usage(true).contains('\u{1b}'), "colored help should have ANSI codes");
+        assert!(
+            !usage(false).contains('\u{1b}'),
+            "plain help must have no ANSI codes"
+        );
+        assert!(
+            usage(true).contains('\u{1b}'),
+            "colored help should have ANSI codes"
+        );
     }
 
     #[test]

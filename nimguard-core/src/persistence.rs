@@ -113,7 +113,9 @@ mod tests {
                 completions: 0,
             },
         };
-        tokio::fs::write(&path, serde_json::to_string(&payload).unwrap()).await.unwrap();
+        tokio::fs::write(&path, serde_json::to_string(&payload).unwrap())
+            .await
+            .unwrap();
         let loaded: Option<TestState> = load_state(&path).await;
         assert_eq!(loaded, None);
     }
@@ -137,7 +139,8 @@ mod tests {
 
     fn tempfile_dir() -> String {
         // Use a unique temp dir per test to avoid cross-test interference.
-        let dir = std::env::temp_dir().join(format!("nimguard-persist-test-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("nimguard-persist-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         dir.to_string_lossy().to_string()
     }

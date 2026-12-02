@@ -28,8 +28,7 @@ const LEVEL_STYLE: &[(&str, &str)] = &[
 /// Optional sink for rendered text lines. When set (by the dashboard),
 /// text-mode output is handed to it instead of being written directly to
 /// stdout, so the dashboard can keep its pinned region intact.
-static TEXT_SINK: Mutex<Option<Box<dyn Fn(String) + Send + Sync>>> =
-    Mutex::new(None);
+static TEXT_SINK: Mutex<Option<Box<dyn Fn(String) + Send + Sync>>> = Mutex::new(None);
 
 /// Resolve the minimum level at call time. LOG_LEVEL is read when logging
 /// rather than at import, because .env is loaded after the modules load.
@@ -137,7 +136,10 @@ fn style_for_level(styler: &Styler, level: &str, text: &str) -> String {
 fn serialize_err(value: &serde_json::Value) -> serde_json::Value {
     if let Some(msg) = value.get("message").and_then(|v| v.as_str()) {
         let mut out = serde_json::Map::new();
-        out.insert("message".to_string(), serde_json::Value::String(msg.to_string()));
+        out.insert(
+            "message".to_string(),
+            serde_json::Value::String(msg.to_string()),
+        );
         if let Some(stack) = value.get("stack") {
             out.insert("stack".to_string(), stack.clone());
         }
@@ -155,7 +157,11 @@ fn serialize_err(value: &serde_json::Value) -> serde_json::Value {
 
 /// Render a log record as one human-readable line:
 /// `HH:MM:SS LEVEL [component] event key=value ...`
-pub fn render_text(level: &str, fields: &HashMap<String, serde_json::Value>, color: bool) -> String {
+pub fn render_text(
+    level: &str,
+    fields: &HashMap<String, serde_json::Value>,
+    color: bool,
+) -> String {
     let styler = Styler::new(color);
     let time = styler.dim(&local_time());
     let label = level.to_uppercase();
@@ -233,7 +239,10 @@ pub fn log(level: &str, level_index: usize, fields: &HashMap<String, serde_json:
         normalized.insert(key.clone(), serialize_err(value));
     }
     let mut out = serde_json::Map::new();
-    out.insert("level".to_string(), serde_json::Value::String(level.to_string()));
+    out.insert(
+        "level".to_string(),
+        serde_json::Value::String(level.to_string()),
+    );
     out.insert(
         "timestamp".to_string(),
         serde_json::Value::String(iso_now()),

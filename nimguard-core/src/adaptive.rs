@@ -42,20 +42,12 @@ impl AdaptiveRateController {
         min_rpm: Option<u32>,
     ) -> Self {
         let max_rpm = std::cmp::max(1, max_rpm.unwrap_or(target_rpm));
-        let min_rpm = std::cmp::max(1, std::cmp::min(
-            min_rpm.unwrap_or(1),
-            max_rpm,
-        ));
-        let decrease_factor = decrease_factor
-            .map(|f| f.clamp(0.1, 0.99))
-            .unwrap_or(0.7);
+        let min_rpm = std::cmp::max(1, std::cmp::min(min_rpm.unwrap_or(1), max_rpm));
+        let decrease_factor = decrease_factor.map(|f| f.clamp(0.1, 0.99)).unwrap_or(0.7);
         let increase_step = std::cmp::max(1, increase_step.unwrap_or(2));
         let success_window = std::cmp::max(1, success_window.unwrap_or(10));
 
-        let effective_rpm = std::cmp::max(
-            min_rpm,
-            std::cmp::min(max_rpm, target_rpm),
-        );
+        let effective_rpm = std::cmp::max(min_rpm, std::cmp::min(max_rpm, target_rpm));
 
         Self {
             max_rpm,
@@ -77,10 +69,8 @@ impl AdaptiveRateController {
         self.consecutive_throttles = 0;
         if self.consecutive_successes >= self.success_window && self.effective_rpm < self.max_rpm {
             let previous = self.effective_rpm;
-            self.effective_rpm = std::cmp::min(
-                self.max_rpm,
-                self.effective_rpm + self.increase_step,
-            );
+            self.effective_rpm =
+                std::cmp::min(self.max_rpm, self.effective_rpm + self.increase_step);
             self.consecutive_successes = 0;
             if self.effective_rpm != previous {
                 self.last_change_reason = format!(
@@ -126,10 +116,8 @@ impl AdaptiveRateController {
         target_interval_ms: &mut f64,
         window_ms: u64,
     ) -> u32 {
-        *target_rate_per_window = std::cmp::max(
-            1,
-            ((self.effective_rpm as u64) * window_ms / 60000) as u32,
-        );
+        *target_rate_per_window =
+            std::cmp::max(1, ((self.effective_rpm as u64) * window_ms / 60000) as u32);
         *target_interval_ms = window_ms as f64 / (*target_rate_per_window as f64);
         self.effective_rpm
     }

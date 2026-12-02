@@ -13,7 +13,9 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use crossterm::execute;
-use crossterm::terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode};
+use crossterm::terminal::{
+    disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen,
+};
 use nimguard_core::adaptive::AdaptiveRateController;
 use nimguard_core::config::{load_config, load_dot_env, Config};
 use nimguard_core::heatmap::RequestHeatmap;
@@ -28,9 +30,9 @@ use tracing_subscriber::{prelude::*, EnvFilter};
 
 mod app;
 mod graphs;
+mod parse_args;
 mod theme;
 mod widgets;
-mod parse_args;
 use crate::app::App;
 use crate::parse_args::{resolve_mode, usage, Mode, ParseArgsOpts};
 
@@ -87,7 +89,9 @@ fn main() {
         Ok(c) => c,
         Err(err) => {
             eprintln!("\nerror: {err}\n");
-            eprintln!("hint: copy .env.example to .env, set NIM_API_KEY, then run `nimguard` again.");
+            eprintln!(
+                "hint: copy .env.example to .env, set NIM_API_KEY, then run `nimguard` again."
+            );
             eprintln!("hint: `nimguard --help` lists every setting and override flag.\n");
             std::process::exit(1);
         }
@@ -197,10 +201,8 @@ fn setup_logging(_config: &Config, _json: bool) -> mpsc::UnboundedReceiver<Strin
         let _ = tx_clone.send(line);
     })));
 
-    let env_filter = EnvFilter::try_from_default_env()
-        .unwrap_or_else(|_| EnvFilter::new("warn"));
-    let fmt_layer = tracing_subscriber::fmt::layer()
-        .with_writer(std::io::stderr);
+    let env_filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("warn"));
+    let fmt_layer = tracing_subscriber::fmt::layer().with_writer(std::io::stderr);
     tracing_subscriber::registry()
         .with(fmt_layer)
         .with(env_filter)
@@ -247,13 +249,7 @@ async fn run_proxy(
     // ΓöÇΓöÇ Dashboard / TUI mode ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
     if matches!(mode, Mode::Dashboard) {
         let app = App::new(
-            config,
-            scheduler,
-            adaptive,
-            metrics,
-            heatmap,
-            started_at,
-            log_rx,
+            config, scheduler, adaptive, metrics, heatmap, started_at, log_rx,
         );
 
         let stdout = std::io::stdout();
@@ -275,18 +271,37 @@ async fn run_proxy(
         // Text or JSON mode: print startup banner once listening.
         if !matches!(mode, Mode::Json) {
             let wildcard = config.listen_host == "0.0.0.0" || config.listen_host == "::";
-            let host = if wildcard { "127.0.0.1" } else { &config.listen_host };
+            let host = if wildcard {
+                "127.0.0.1"
+            } else {
+                &config.listen_host
+            };
             let origin = format!("http://{host}:{listen_port}");
             println!("");
-            println!("NimGuard v{}  rate-limit proxy for NVIDIA NIM", env!("CARGO_PKG_VERSION"));
+            println!(
+                "NimGuard v{}  rate-limit proxy for NVIDIA NIM",
+                env!("CARGO_PKG_VERSION")
+            );
             println!("");
             println!("  Endpoint     {origin}/v1");
             println!("  Status       {origin}/_/status");
             println!("  Upstream     {}", config.base_url);
-            println!("  Rate budget  {target_rpm} RPM target / {assumed_ceiling} effective ceiling");
-            println!("  Concurrency  {} in flight ┬╖ queue {}", config.max_in_flight, config.max_queued);
+            println!(
+                "  Rate budget  {target_rpm} RPM target / {assumed_ceiling} effective ceiling"
+            );
+            println!(
+                "  Concurrency  {} in flight ┬╖ queue {}",
+                config.max_in_flight, config.max_queued
+            );
             println!("  API key      configured (injected upstream; never logged)");
-            println!("  Persistence  {}", if config.persistence_enabled { &config.persistence_path } else { "disabled" });
+            println!(
+                "  Persistence  {}",
+                if config.persistence_enabled {
+                    &config.persistence_path
+                } else {
+                    "disabled"
+                }
+            );
             println!("");
             println!("  Point your client at {origin}/v1 with any non-empty API key placeholder.");
             println!("  Press Ctrl+C to stop.");

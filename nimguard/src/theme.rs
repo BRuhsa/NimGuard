@@ -30,16 +30,19 @@ impl Theme {
     /// Resolve the active theme. `NO_COLOR` wins and forces every role to
     /// `Reset`, degrading gracefully without hue.
     pub fn resolved() -> Self {
-        if std::env::var("NO_COLOR").map(|v| !v.is_empty()).unwrap_or(false) {
+        if std::env::var("NO_COLOR")
+            .map(|v| !v.is_empty())
+            .unwrap_or(false)
+        {
             return Theme::default();
         }
         Self {
             fg: Color::Rgb(229, 229, 229),
             muted: Color::Rgb(139, 139, 139),
-            brand: Color::Rgb(0, 255, 255),      // neon cyan
-            success: Color::Rgb(46, 255, 145),    // neon green
-            warn: Color::Rgb(255, 220, 0),        // neon yellow
-            error: Color::Rgb(255, 59, 59),       // neon red
+            brand: Color::Rgb(0, 255, 255),    // neon cyan
+            success: Color::Rgb(46, 255, 145), // neon green
+            warn: Color::Rgb(255, 220, 0),     // neon yellow
+            error: Color::Rgb(255, 59, 59),    // neon red
             border: Color::Rgb(70, 70, 70),
             border_focused: Color::Rgb(0, 255, 255),
             surface: Color::Rgb(20, 20, 20),

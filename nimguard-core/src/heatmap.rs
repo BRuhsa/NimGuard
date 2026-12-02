@@ -132,7 +132,8 @@ impl<C: Clock> RequestHeatmap<C> {
         let mut values = Vec::with_capacity(self.window_seconds as usize);
         for i in 0..self.window_seconds {
             // (now - i) mod window_seconds, always non-negative (unlike JS %).
-            let index = (now + self.window_seconds - (i % self.window_seconds)) % self.window_seconds;
+            let index =
+                (now + self.window_seconds - (i % self.window_seconds)) % self.window_seconds;
             values.push(self.buckets[index as usize]);
         }
         values
@@ -207,8 +208,16 @@ impl<C: Clock> RequestHeatmap<C> {
         }
 
         let display_window = window_seconds.unwrap_or(self.window_seconds);
-        let bold = if color.unwrap_or(true) { "\u{001b}[1m" } else { "" };
-        let dim = if color.unwrap_or(true) { "\u{001b}[2m" } else { "" };
+        let bold = if color.unwrap_or(true) {
+            "\u{001b}[1m"
+        } else {
+            ""
+        };
+        let dim = if color.unwrap_or(true) {
+            "\u{001b}[2m"
+        } else {
+            ""
+        };
         let reset = if color.unwrap_or(true) { RESET } else { "" };
 
         let mut lines = Vec::new();
@@ -327,14 +336,27 @@ mod tests {
         h.buckets[7] = 6;
         h.buckets[8] = 7;
         h.buckets[9] = 8;
-        let out = h.render(Some("req/s"), Some(10), Some(1), Some(false), Some(true), None);
+        let out = h.render(
+            Some("req/s"),
+            Some(10),
+            Some(1),
+            Some(false),
+            Some(true),
+            None,
+        );
         let grid_line = out.lines().nth(1).unwrap_or("");
         let cells: Vec<&str> = grid_line.split(' ').collect();
         // oldest (0) is the dim idle leftmost cell
-        assert!(cells[0].contains("\u{001b}[2m"), "oldest cell should be dim idle");
+        assert!(
+            cells[0].contains("\u{001b}[2m"),
+            "oldest cell should be dim idle"
+        );
         assert!(cells[0].contains('░'), "idle cell uses the lower block");
         // newest (9) is the red rightmost cell
-        assert!(cells[9].contains("\u{001b}[31m"), "newest cell should be red");
+        assert!(
+            cells[9].contains("\u{001b}[31m"),
+            "newest cell should be red"
+        );
         assert!(cells[9].contains('█'), "active cell uses the full block");
     }
 
@@ -345,10 +367,20 @@ mod tests {
         // snapshot[0]=buckets[0] (newest)=5, snapshot[1]=buckets[1] (oldest)=0
         h.buckets[0] = 5; // newest
         h.buckets[1] = 0; // oldest
-        let out = h.render(Some("req/s"), Some(4), Some(1), Some(false), Some(true), None);
+        let out = h.render(
+            Some("req/s"),
+            Some(4),
+            Some(1),
+            Some(false),
+            Some(true),
+            None,
+        );
         let grid_line = out.lines().nth(1).unwrap_or("");
         let cells: Vec<&str> = grid_line.split(' ').collect();
-        assert!(cells[0].contains("\u{001b}[2m"), "padded idle cell on the left");
+        assert!(
+            cells[0].contains("\u{001b}[2m"),
+            "padded idle cell on the left"
+        );
         assert!(cells[0].contains('░'), "idle cell uses the lower block");
         assert!(cells[3].contains("\u{001b}[31m"), "newest stays rightmost");
         assert!(cells[3].contains('█'), "active cell uses the full block");
@@ -363,10 +395,20 @@ mod tests {
         // render cols=2, offset=8: c=0→series[8]=2 (green), c=1→series[9]=5 (red)
         h.buckets[0] = 5; // newest
         h.buckets[9] = 2;
-        let out = h.render(Some("req/s"), Some(2), Some(1), Some(false), Some(true), None);
+        let out = h.render(
+            Some("req/s"),
+            Some(2),
+            Some(1),
+            Some(false),
+            Some(true),
+            None,
+        );
         let grid_line = out.lines().nth(1).unwrap_or("");
         let cells: Vec<&str> = grid_line.split(' ').collect();
-        assert!(cells[0].contains("\u{001b}[32m"), "shows the recent bucket (2)");
+        assert!(
+            cells[0].contains("\u{001b}[32m"),
+            "shows the recent bucket (2)"
+        );
         assert!(cells[0].contains('█'), "active cell uses the full block");
         assert!(cells[1].contains("\u{001b}[31m"), "newest stays rightmost");
     }
@@ -382,8 +424,14 @@ mod tests {
         }
         assert!(legend.contains("\u{001b}[2m"), "legend is dim");
         assert!(legend.contains("\u{001b}[0m"), "legend resets color");
-        assert!(legend.contains('░'), "legend idle marker is the lower block");
-        assert!(legend.contains('█'), "legend active markers use the full block");
+        assert!(
+            legend.contains('░'),
+            "legend idle marker is the lower block"
+        );
+        assert!(
+            legend.contains('█'),
+            "legend active markers use the full block"
+        );
         assert!(!legend.contains("11+"), "old six-level labels are gone");
     }
 

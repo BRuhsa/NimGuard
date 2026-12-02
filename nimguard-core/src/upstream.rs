@@ -114,7 +114,11 @@ impl UpstreamClient {
     /// `base_url` is stripped of trailing slashes. Its last path segment is
     /// remembered as `base_path_segment` so the prefix is not duplicated
     /// when forwarding client request paths.
-    pub fn new(base_url: &str, api_key: &str, request_timeout_ms: u64) -> Result<Self, UpstreamError> {
+    pub fn new(
+        base_url: &str,
+        api_key: &str,
+        request_timeout_ms: u64,
+    ) -> Result<Self, UpstreamError> {
         let base_url = base_url.trim_end_matches('/').to_string();
         let base_path_segment = extract_base_path_segment(&base_url);
         let client = Client::builder()
@@ -162,7 +166,10 @@ impl UpstreamClient {
         let mut forward_headers = header::HeaderMap::new();
         for (key, value) in headers {
             let lower = key.to_lowercase();
-            if FORBIDDEN_REQUEST_HEADERS.iter().any(|&f| f == lower.as_str()) {
+            if FORBIDDEN_REQUEST_HEADERS
+                .iter()
+                .any(|&f| f == lower.as_str())
+            {
                 continue;
             }
             forward_headers.insert(
@@ -197,12 +204,18 @@ impl UpstreamClient {
         let mut response_headers = Vec::new();
         for (key, value) in res.headers() {
             let lower = key.as_str().to_lowercase();
-            if FORBIDDEN_RESPONSE_HEADERS.iter().any(|&f| f == lower.as_str()) {
+            if FORBIDDEN_RESPONSE_HEADERS
+                .iter()
+                .any(|&f| f == lower.as_str())
+            {
                 continue;
             }
             response_headers.push((
                 key.as_str().to_string(),
-                value.to_str().map_err(|_| UpstreamError::InvalidHeader(key.as_str().to_string()))?.to_string(),
+                value
+                    .to_str()
+                    .map_err(|_| UpstreamError::InvalidHeader(key.as_str().to_string()))?
+                    .to_string(),
             ));
         }
 
@@ -252,26 +265,38 @@ mod tests {
 
     #[test]
     fn strip_base_path_removes_version_prefix() {
-        assert_eq!(strip_base_path("/v1/chat/completions", "v1"), "/chat/completions");
+        assert_eq!(
+            strip_base_path("/v1/chat/completions", "v1"),
+            "/chat/completions"
+        );
         assert_eq!(strip_base_path("/v1/", "v1"), "/");
         assert_eq!(strip_base_path("/v1", "v1"), "");
     }
 
     #[test]
     fn strip_base_path_no_prefix_when_not_matching() {
-        assert_eq!(strip_base_path("/v2/chat/completions", "v1"), "/v2/chat/completions");
+        assert_eq!(
+            strip_base_path("/v2/chat/completions", "v1"),
+            "/v2/chat/completions"
+        );
         assert_eq!(strip_base_path("/models", "v1"), "/models");
     }
 
     #[test]
     fn strip_base_path_empty_segment() {
-        assert_eq!(strip_base_path("/chat/completions", ""), "/chat/completions");
+        assert_eq!(
+            strip_base_path("/chat/completions", ""),
+            "/chat/completions"
+        );
     }
 
     #[test]
     fn upstream_path_joins_with_base_url() {
         let client = make_test_client("http://127.0.0.1:8765/v1");
-        assert_eq!(client.upstream_path("/chat/completions"), "/chat/completions");
+        assert_eq!(
+            client.upstream_path("/chat/completions"),
+            "/chat/completions"
+        );
         assert_eq!(client.upstream_path("/models"), "/models");
     }
 
@@ -279,7 +304,10 @@ mod tests {
     fn upstream_path_strips_duplicate_prefix() {
         let client = make_test_client("http://127.0.0.1:8765/v1");
         // Client sends /v1/chat/completions → upstream should get /chat/completions
-        assert_eq!(client.upstream_path("/v1/chat/completions"), "/chat/completions");
+        assert_eq!(
+            client.upstream_path("/v1/chat/completions"),
+            "/chat/completions"
+        );
         // Client sends /v1 → upstream gets / (root, not a real resource)
         assert_eq!(client.upstream_path("/v1"), "/");
     }

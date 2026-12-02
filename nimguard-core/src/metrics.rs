@@ -161,7 +161,9 @@ impl<C: Clock> Metrics<C> {
         self.recent_request_log.push(RecentRequest {
             t,
             path: path.to_string(),
-            method: method.map(|m| m.to_uppercase()).unwrap_or_else(|| "–".to_string()),
+            method: method
+                .map(|m| m.to_uppercase())
+                .unwrap_or_else(|| "–".to_string()),
             status: status.unwrap_or(0),
             latency_ms: latency_ms.unwrap_or(0),
             retries: retries.unwrap_or(0),
@@ -276,7 +278,13 @@ mod tests {
     fn recent_requests_newest_first_with_defaults() {
         let clock = FakeClock::new(1000);
         let mut m = Metrics::new(clock.clone());
-        m.record_request("/v1/chat/completions", Some("POST"), Some(200), Some(1234), Some(1));
+        m.record_request(
+            "/v1/chat/completions",
+            Some("POST"),
+            Some(200),
+            Some(1234),
+            Some(1),
+        );
         m.record_request("/_/status", Some("GET"), Some(200), Some(45), None);
 
         let recent = m.recent_requests(10);

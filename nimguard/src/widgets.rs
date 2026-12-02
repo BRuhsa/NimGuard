@@ -7,13 +7,13 @@
 use std::time::Instant;
 
 use ratatui::layout::{Alignment, Constraint, Direction, Layout, Rect};
+use ratatui::prelude::Stylize;
 use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, BorderType, Paragraph};
+use ratatui::widgets::{Block, BorderType, Borders, Paragraph};
 use ratatui::Frame;
-use ratatui::prelude::Stylize;
 
-use crate::graphs::{gauge_bar, heatmap_row, sparkline, fit};
+use crate::graphs::{fit, gauge_bar, heatmap_row, sparkline};
 use crate::theme::Theme;
 
 /// Themed block wrapper. Focused panels get a heavy border color; inactive
@@ -82,15 +82,18 @@ pub fn render_header(
         narrative.to_string()
     };
     f.render_widget(
-        Paragraph::new(narrative_text)
-            .style(Style::default().fg(theme.muted).italic()),
+        Paragraph::new(narrative_text).style(Style::default().fg(theme.muted).italic()),
         rows[1],
     );
 
     // Row 3: endpoint (left) + live rate (right).
     let row3 = Layout::default()
         .direction(Direction::Horizontal)
-        .constraints([Constraint::Fill(1), Constraint::Length(1), Constraint::Fill(1)])
+        .constraints([
+            Constraint::Fill(1),
+            Constraint::Length(1),
+            Constraint::Fill(1),
+        ])
         .split(rows[2]);
 
     let endpoint = Paragraph::new(format!("Endpoint: {origin}/v1   Status: {origin}/_/status"))
@@ -139,8 +142,7 @@ pub fn render_budget(
         }
     );
     f.render_widget(
-        Paragraph::new(health_text)
-            .style(Style::default().fg(health.1).bold()),
+        Paragraph::new(health_text).style(Style::default().fg(health.1).bold()),
         Rect {
             x: inner.x,
             y: inner.y,
@@ -170,18 +172,33 @@ pub fn render_budget(
             Span::styled("rate  ", Style::default().fg(theme.muted)),
             Span::styled(bar, Style::default().fg(rate_color)),
         ])),
-        Rect { x: inner.x, y, width: inner.width, height: 1 },
+        Rect {
+            x: inner.x,
+            y,
+            width: inner.width,
+            height: 1,
+        },
     );
     y += 1;
     f.render_widget(
         Paragraph::new(section_row(
             "rate window",
-            &format!("{} / {} RPM  ({:.0}%)", rate_used, rate_max, rate_ratio * 100.0),
+            &format!(
+                "{} / {} RPM  ({:.0}%)",
+                rate_used,
+                rate_max,
+                rate_ratio * 100.0
+            ),
             rate_color,
             theme,
         ))
         .alignment(Alignment::Left),
-        Rect { x: inner.x, y, width: inner.width, height: 1 },
+        Rect {
+            x: inner.x,
+            y,
+            width: inner.width,
+            height: 1,
+        },
     );
     y += 1;
 
@@ -204,7 +221,12 @@ pub fn render_budget(
             Span::styled("concur ", Style::default().fg(theme.muted)),
             Span::styled(bar, Style::default().fg(if_color)),
         ])),
-        Rect { x: inner.x, y, width: inner.width, height: 1 },
+        Rect {
+            x: inner.x,
+            y,
+            width: inner.width,
+            height: 1,
+        },
     );
     y += 1;
     f.render_widget(
@@ -214,7 +236,12 @@ pub fn render_budget(
             if_color,
             theme,
         )),
-        Rect { x: inner.x, y, width: inner.width, height: 1 },
+        Rect {
+            x: inner.x,
+            y,
+            width: inner.width,
+            height: 1,
+        },
     );
     y += 1;
 
@@ -237,7 +264,12 @@ pub fn render_budget(
             Span::styled("queue  ", Style::default().fg(theme.muted)),
             Span::styled(bar, Style::default().fg(q_color)),
         ])),
-        Rect { x: inner.x, y, width: inner.width, height: 1 },
+        Rect {
+            x: inner.x,
+            y,
+            width: inner.width,
+            height: 1,
+        },
     );
     y += 1;
     f.render_widget(
@@ -247,7 +279,12 @@ pub fn render_budget(
             q_color,
             theme,
         )),
-        Rect { x: inner.x, y, width: inner.width, height: 1 },
+        Rect {
+            x: inner.x,
+            y,
+            width: inner.width,
+            height: 1,
+        },
     );
 
     // ── Status line ──
@@ -261,8 +298,7 @@ pub fn render_budget(
                 height: 1,
             };
             f.render_widget(
-                Paragraph::new(sl.text.clone())
-                    .style(Style::default().fg(theme.brand).italic()),
+                Paragraph::new(sl.text.clone()).style(Style::default().fg(theme.brand).italic()),
                 status_area,
             );
         }
@@ -274,7 +310,11 @@ pub fn render_budget(
 pub fn render_activity(
     f: &mut Frame,
     area: Rect,
-    heatmap: &std::sync::Arc<std::sync::Mutex<nimguard_core::heatmap::RequestHeatmap<nimguard_core::scheduler::SystemClock>>>,
+    heatmap: &std::sync::Arc<
+        std::sync::Mutex<
+            nimguard_core::heatmap::RequestHeatmap<nimguard_core::scheduler::SystemClock>,
+        >,
+    >,
     metrics: &nimguard_core::metrics::MetricsSnapshot,
     scheduler: &nimguard_core::scheduler::SchedulerSnapshot,
     adaptive: &nimguard_core::adaptive::AdaptiveSnapshot,
@@ -330,7 +370,12 @@ pub fn render_activity(
     ]);
     f.render_widget(
         Paragraph::new(totals_line),
-        Rect { x: inner.x, y, width: inner.width, height: 1 },
+        Rect {
+            x: inner.x,
+            y,
+            width: inner.width,
+            height: 1,
+        },
     );
     y += 1;
 
@@ -382,9 +427,13 @@ pub fn render_activity(
         metrics.abandoned,
     );
     f.render_widget(
-        Paragraph::new(outcome)
-            .style(Style::default().fg(theme.muted).dim()),
-        Rect { x: inner.x, y, width: inner.width, height: 1 },
+        Paragraph::new(outcome).style(Style::default().fg(theme.muted).dim()),
+        Rect {
+            x: inner.x,
+            y,
+            width: inner.width,
+            height: 1,
+        },
     );
     y += 1;
 
@@ -399,9 +448,13 @@ pub fn render_activity(
         scheduler.stats.cooldowns,
     );
     f.render_widget(
-        Paragraph::new(stats_line)
-            .style(Style::default().fg(theme.muted).dim()),
-        Rect { x: inner.x, y, width: inner.width, height: 1 },
+        Paragraph::new(stats_line).style(Style::default().fg(theme.muted).dim()),
+        Rect {
+            x: inner.x,
+            y,
+            width: inner.width,
+            height: 1,
+        },
     );
     y += 1;
 
@@ -410,7 +463,12 @@ pub fn render_activity(
         f.render_widget(
             Paragraph::new(format!("adaptive: {}", adaptive.last_change_reason))
                 .style(Style::default().fg(theme.muted).italic()),
-            Rect { x: inner.x, y, width: inner.width, height: 1 },
+            Rect {
+                x: inner.x,
+                y,
+                width: inner.width,
+                height: 1,
+            },
         );
         y += 1;
     }
@@ -427,7 +485,12 @@ pub fn render_activity(
         ]);
         f.render_widget(
             Paragraph::new(header),
-            Rect { x: inner.x, y, width: inner.width, height: 1 },
+            Rect {
+                x: inner.x,
+                y,
+                width: inner.width,
+                height: 1,
+            },
         );
         y += 1;
         for req in metrics.recent_requests.iter().take(max_recent) {
@@ -442,13 +505,27 @@ pub fn render_activity(
             };
             let row = Line::from(vec![
                 Span::styled(fit(&req.path, 26), Style::default().fg(theme.fg)),
-                Span::styled(format!("   {:<6}", req.method), Style::default().fg(theme.muted)),
-                Span::styled(format!("   {:<3}", req.status), Style::default().fg(status_color)),
-                Span::styled(format!("   {}ms", req.latency_ms), Style::default().fg(theme.muted)),
+                Span::styled(
+                    format!("   {:<6}", req.method),
+                    Style::default().fg(theme.muted),
+                ),
+                Span::styled(
+                    format!("   {:<3}", req.status),
+                    Style::default().fg(status_color),
+                ),
+                Span::styled(
+                    format!("   {}ms", req.latency_ms),
+                    Style::default().fg(theme.muted),
+                ),
             ]);
             f.render_widget(
                 Paragraph::new(row),
-                Rect { x: inner.x, y, width: inner.width, height: 1 },
+                Rect {
+                    x: inner.x,
+                    y,
+                    width: inner.width,
+                    height: 1,
+                },
             );
             y += 1;
         }
@@ -473,8 +550,7 @@ pub fn render_recent(
     let requests = &metrics.recent_requests;
     if requests.is_empty() {
         f.render_widget(
-            Paragraph::new("no recent requests")
-                .style(Style::default().fg(theme.muted).italic()),
+            Paragraph::new("no recent requests").style(Style::default().fg(theme.muted).italic()),
             inner,
         );
         return;
@@ -490,7 +566,12 @@ pub fn render_recent(
     ]);
     f.render_widget(
         Paragraph::new(header),
-        Rect { x: inner.x, y: inner.y, width: inner.width, height: 1 },
+        Rect {
+            x: inner.x,
+            y: inner.y,
+            width: inner.width,
+            height: 1,
+        },
     );
 
     let mut y = inner.y + 1;
@@ -507,14 +588,31 @@ pub fn render_recent(
         };
         let row = Line::from(vec![
             Span::styled(fit(&req.path, 28), Style::default().fg(theme.fg)),
-            Span::styled(format!("   {:<6}", req.method), Style::default().fg(theme.muted)),
-            Span::styled(format!("   {:<6}", req.status), Style::default().fg(status_color)),
-            Span::styled(format!("   {}ms", req.latency_ms), Style::default().fg(theme.muted)),
-            Span::styled(format!("   {}", req.retries), Style::default().fg(theme.muted)),
+            Span::styled(
+                format!("   {:<6}", req.method),
+                Style::default().fg(theme.muted),
+            ),
+            Span::styled(
+                format!("   {:<6}", req.status),
+                Style::default().fg(status_color),
+            ),
+            Span::styled(
+                format!("   {}ms", req.latency_ms),
+                Style::default().fg(theme.muted),
+            ),
+            Span::styled(
+                format!("   {}", req.retries),
+                Style::default().fg(theme.muted),
+            ),
         ]);
         f.render_widget(
             Paragraph::new(row),
-            Rect { x: inner.x, y, width: inner.width, height: 1 },
+            Rect {
+                x: inner.x,
+                y,
+                width: inner.width,
+                height: 1,
+            },
         );
         y += 1;
     }
@@ -562,7 +660,11 @@ pub fn render_footer(
     status_line: Option<&crate::app::StatusLine>,
     theme: Theme,
 ) {
-    let pause_str = if is_paused { "paused · p resume" } else { "live" };
+    let pause_str = if is_paused {
+        "paused · p resume"
+    } else {
+        "live"
+    };
     let hint = if let Some(sl) = status_line {
         let instant_now = Instant::now();
         if sl.fresh(instant_now) {

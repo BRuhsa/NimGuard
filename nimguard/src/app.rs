@@ -24,7 +24,9 @@ use std::time::{Duration, Instant};
 
 use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyModifiers};
 use crossterm::execute;
-use crossterm::terminal::{disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen};
+use crossterm::terminal::{
+    disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen,
+};
 use ratatui::backend::{Backend, CrosstermBackend};
 use ratatui::layout::{Constraint, Direction, Layout};
 use ratatui::style::Color;
@@ -32,9 +34,7 @@ use ratatui::{Frame, Terminal};
 use tokio::sync::mpsc;
 
 use crate::theme::Theme;
-use crate::widgets::{
-    render_activity, render_budget, render_footer, render_header, render_logs,
-};
+use crate::widgets::{render_activity, render_budget, render_footer, render_header, render_logs};
 
 use nimguard_core::adaptive::{AdaptiveRateController, AdaptiveSnapshot};
 use nimguard_core::config::Config;
@@ -75,7 +75,6 @@ pub fn format_cooldown(ms: u64) -> String {
     } else {
         format!("{:.1}s", ms as f64 / 1000.0)
     }
-
 }
 
 /// p-th percentile of a numeric sample set (None when empty).
@@ -85,7 +84,9 @@ pub fn percentile(values: &[u64], p: f64) -> Option<u64> {
         return None;
     }
     samples.sort_unstable();
-    let idx = ((p * samples.len() as f64).ceil() as usize).saturating_sub(1).min(samples.len() - 1);
+    let idx = ((p * samples.len() as f64).ceil() as usize)
+        .saturating_sub(1)
+        .min(samples.len() - 1);
     Some(samples[idx])
 }
 
@@ -95,17 +96,15 @@ pub fn health_status(
     scheduler: &SchedulerSnapshot,
     max_queued: u32,
 ) -> (&'static str, Color) {
-    let critical =
-        metrics.status429 > 0
-            || scheduler.in_cooldown
-            || metrics.average_latency_ms > 15000
-            || (max_queued > 0 && scheduler.queue_depth >= max_queued as usize);
+    let critical = metrics.status429 > 0
+        || scheduler.in_cooldown
+        || metrics.average_latency_ms > 15000
+        || (max_queued > 0 && scheduler.queue_depth >= max_queued as usize);
     if critical {
         return ("UNHEALTHY", Color::Red);
     }
-    let degraded =
-        metrics.average_latency_ms > 8000
-            || (max_queued > 0 && scheduler.queue_depth >= (max_queued.max(1) as usize) * 3 / 4);
+    let degraded = metrics.average_latency_ms > 8000
+        || (max_queued > 0 && scheduler.queue_depth >= (max_queued.max(1) as usize) * 3 / 4);
     if degraded {
         return ("DEGRADED", Color::Yellow);
     }
@@ -122,13 +121,22 @@ pub fn health_narrative(
         return format!("{} HTTP 429(s) — upstream is throttling", metrics.status429);
     }
     if scheduler.in_cooldown {
-        return format!("cooldown active ({}) — dispatching paused", format_cooldown(scheduler.cooldown_remaining_ms));
+        return format!(
+            "cooldown active ({}) — dispatching paused",
+            format_cooldown(scheduler.cooldown_remaining_ms)
+        );
     }
     if metrics.average_latency_ms > 15000 {
-        return format!("average latency {}ms — high upstream response time", metrics.average_latency_ms);
+        return format!(
+            "average latency {}ms — high upstream response time",
+            metrics.average_latency_ms
+        );
     }
     if max_queued > 0 && scheduler.queue_depth >= max_queued as usize {
-        return format!("queue full ({}/{}) — rejecting new requests", scheduler.queue_depth, max_queued);
+        return format!(
+            "queue full ({}/{}) — rejecting new requests",
+            scheduler.queue_depth, max_queued
+        );
     }
     if metrics.average_latency_ms > 8000
         || (max_queued > 0 && scheduler.queue_depth >= (max_queued.max(1) as usize) * 3 / 4)
@@ -315,15 +323,18 @@ impl App {
         let (scheduler, adaptive, metrics) = self.snapshots();
         let effective_rpm = adaptive.effective_rpm;
         let target_rpm = self.config.target_rpm;
-        let rate_used = (target_rpm as usize)
-            .saturating_sub(scheduler.available_rate_slots);
+        let rate_used = (target_rpm as usize).saturating_sub(scheduler.available_rate_slots);
         let _attempts = metrics.attempts;
         let _completions = metrics.completions;
         let p95 = percentile(&metrics.recent_latency_ms, 0.95);
         let health = health_status(&metrics, &scheduler, self.config.max_queued);
         let narrative = health_narrative(&metrics, &scheduler, self.config.max_queued);
         let wildcard = self.config.listen_host == "0.0.0.0" || self.config.listen_host == "::";
-        let host = if wildcard { "127.0.0.1" } else { &self.config.listen_host };
+        let host = if wildcard {
+            "127.0.0.1"
+        } else {
+            &self.config.listen_host
+        };
         let origin = format!("http://{host}:{}", self.config.listen_port);
 
         let theme = Theme::resolved();
@@ -465,7 +476,9 @@ impl App {
 
 fn chrono_time_str() -> String {
     let now = std::time::SystemTime::now();
-    let dur = now.duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    let dur = now
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default();
     let secs = dur.as_secs();
     let h = ((secs % 86400) / 3600) as u8;
     let m = ((secs % 3600) / 60) as u8;
@@ -537,7 +550,10 @@ mod tests {
         assert!(should_quit_input(KeyCode::Char('Q'), KeyModifiers::empty()));
         assert!(should_quit_input(KeyCode::Esc, KeyModifiers::empty()));
         assert!(should_quit_input(KeyCode::Char('c'), KeyModifiers::CONTROL));
-        assert!(!should_quit_input(KeyCode::Char('x'), KeyModifiers::empty()));
+        assert!(!should_quit_input(
+            KeyCode::Char('x'),
+            KeyModifiers::empty()
+        ));
     }
 
     #[test]
@@ -563,7 +579,14 @@ mod tests {
         let _app = App::new(
             default_config_for_test(),
             Scheduler::new(SystemClock, 30, 2, 20, 60000),
-            Arc::new(Mutex::new(AdaptiveRateController::new(30, Some(40), None, None, None, None))),
+            Arc::new(Mutex::new(AdaptiveRateController::new(
+                30,
+                Some(40),
+                None,
+                None,
+                None,
+                None,
+            ))),
             Arc::new(Mutex::new(Metrics::new(SystemClock))),
             Arc::new(Mutex::new(RequestHeatmap::new(SystemClock))),
             Instant::now(),
@@ -579,7 +602,14 @@ mod tests {
         let mut app = App::new(
             default_config_for_test(),
             Scheduler::new(SystemClock, 30, 2, 20, 60000),
-            Arc::new(Mutex::new(AdaptiveRateController::new(28, Some(40), None, None, None, None))),
+            Arc::new(Mutex::new(AdaptiveRateController::new(
+                28,
+                Some(40),
+                None,
+                None,
+                None,
+                None,
+            ))),
             Arc::new(Mutex::new(Metrics::new(SystemClock))),
             Arc::new(Mutex::new(RequestHeatmap::new(SystemClock))),
             Instant::now(),
@@ -619,7 +649,14 @@ mod tests {
         let mut app = App::new(
             default_config_for_test(),
             Scheduler::new(SystemClock, 30, 2, 20, 60000),
-            Arc::new(Mutex::new(AdaptiveRateController::new(30, Some(40), None, None, None, None))),
+            Arc::new(Mutex::new(AdaptiveRateController::new(
+                30,
+                Some(40),
+                None,
+                None,
+                None,
+                None,
+            ))),
             Arc::new(Mutex::new(Metrics::new(SystemClock))),
             Arc::new(Mutex::new(RequestHeatmap::new(SystemClock))),
             Instant::now(),

@@ -128,13 +128,7 @@ impl hyper::service::Service<Request<Incoming>> for ProxyService {
 
         Box::pin(async move {
             handle_request(
-                req,
-                &config,
-                &scheduler,
-                &adaptive,
-                &upstream,
-                &metrics,
-                &logger,
+                req, &config, &scheduler, &adaptive, &upstream, &metrics, &logger,
             )
             .await
         })
@@ -296,10 +290,7 @@ fn error_response(
     let envelope = error_envelope(message, Some(r#type), Some(code), None);
     let json = JsonResponse::new(status_code, &envelope).unwrap();
     Ok(Response::builder()
-        .status(
-            StatusCode::from_u16(json.status_code)
-                .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
-        )
+        .status(StatusCode::from_u16(json.status_code).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR))
         .header("content-type", json.content_type)
         .header("content-length", json.content_length)
         .body(Body::from(json.body))
@@ -309,8 +300,7 @@ fn error_response(
 /// Build a hyper `Response` from a `ProxyResponse`.
 fn build_response(resp: ProxyResponse) -> Response<Body> {
     let mut builder = Response::builder().status(
-        StatusCode::from_u16(resp.status_code)
-            .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+        StatusCode::from_u16(resp.status_code).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
     );
 
     for (key, value) in &resp.headers {

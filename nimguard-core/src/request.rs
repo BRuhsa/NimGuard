@@ -13,8 +13,8 @@
 
 use crate::adaptive::AdaptiveRateController;
 use crate::metrics::Metrics;
-use crate::retry::{decide_retry, is_retryable_error, is_retryable_status};
 use crate::response::{error_envelope, JsonResponse};
+use crate::retry::{decide_retry, is_retryable_error, is_retryable_status};
 use crate::scheduler::{Clock, Scheduler, SchedulerError, SlotGuard};
 
 #[cfg(test)]
@@ -75,14 +75,22 @@ impl ProxyResponse {
         })
     }
 
-    pub fn error(status_code: u16, message: &str, r#type: &str, code: &str) -> serde_json::Result<Self> {
+    pub fn error(
+        status_code: u16,
+        message: &str,
+        r#type: &str,
+        code: &str,
+    ) -> serde_json::Result<Self> {
         let envelope = error_envelope(message, Some(r#type), Some(code), None);
         let json = JsonResponse::new(status_code, &envelope)?;
         Ok(Self {
             status_code,
             headers: vec![
                 ("content-type".to_string(), "application/json".to_string()),
-                ("content-length".to_string(), json.content_length.to_string()),
+                (
+                    "content-length".to_string(),
+                    json.content_length.to_string(),
+                ),
             ],
             body: json.body,
         })
@@ -90,7 +98,10 @@ impl ProxyResponse {
 
     pub fn upstream(status_code: u16, upstream: &UpstreamResponse) -> Self {
         let mut headers = upstream.headers.clone();
-        headers.push(("content-length".to_string(), upstream.body.len().to_string()));
+        headers.push((
+            "content-length".to_string(),
+            upstream.body.len().to_string(),
+        ));
         Self {
             status_code,
             headers,
@@ -312,39 +323,32 @@ pub async fn handle_api_request<C: Clock + Default>(
     run.begin_attempt(metrics);
 
     // --- 2. Dispatch upstream, retrying per policy ---
-    let result =
-        dispatch(scheduler, adaptive, metrics, upstream, max_retries, &mut run, body).await;
+    let result = dispatch(
+        scheduler,
+        adaptive,
+        metrics,
+        upstream,
+        max_retries,
+        &mut run,
+        body,
+    )
+    .await;
 
     // --- 3. Settle and build response ---
     let response = match &result {
         PipelineResult::Response(resp) => {
             match resp.status_code {
                 200..=299 => {
-                    run.settle(
-                        SettleOutcome::Completed,
-                        metrics,
-                        scheduler,
-                        adaptive,
-                    );
+                    run.settle(SettleOutcome::Completed, metrics, scheduler, adaptive);
                 }
                 _ => {
-                    run.settle(
-                        SettleOutcome::Failed,
-                        metrics,
-                        scheduler,
-                        adaptive,
-                    );
+                    run.settle(SettleOutcome::Failed, metrics, scheduler, adaptive);
                 }
             }
             resp.clone()
         }
         PipelineResult::ClientGone => {
-            run.settle(
-                SettleOutcome::Abandoned,
-                metrics,
-                scheduler,
-                adaptive,
-            );
+            run.settle(SettleOutcome::Abandoned, metrics, scheduler, adaptive);
             return PipelineResult::ClientGone;
         }
     };
@@ -366,12 +370,10 @@ async fn dispatch<C: Clock + Default>(
     let mut attempt = 0u32;
 
     loop {
-        match upstream.request(
-            &run.method,
-            &run.path,
-            &[],
-            body.clone(),
-        ).await {
+        match upstream
+            .request(&run.method, &run.path, &[], body.clone())
+            .await
+        {
             Ok(upstream_response) => {
                 if upstream_response.status_code == 429 {
                     metrics.record_429();
@@ -578,7 +580,10 @@ mod tests {
         }
         run.finish(&mut metrics, &scheduler);
         let snap = metrics.snapshot();
-        assert_eq!(snap.attempts, snap.completions + snap.failures + snap.abandoned);
+        assert_eq!(
+            snap.attempts,
+            snap.completions + snap.failures + snap.abandoned
+        );
     }
 
     #[tokio::test]
@@ -598,7 +603,13 @@ mod tests {
 
     #[tokio::test]
     async fn proxy_response_error_constructor() {
-        let resp = ProxyResponse::error(413, "Request body too large.", "server_error", "request_body_too_large").unwrap();
+        let resp = ProxyResponse::error(
+            413,
+            "Request body too large.",
+            "server_error",
+            "request_body_too_large",
+        )
+        .unwrap();
         assert_eq!(resp.status_code, 413);
         let body: serde_json::Value = serde_json::from_slice(&resp.body).unwrap();
         assert_eq!(body["error"]["message"], "Request body too large.");

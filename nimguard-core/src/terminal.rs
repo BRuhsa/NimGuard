@@ -210,7 +210,10 @@ mod tests {
     fn pad_right_pads_to_visible_width() {
         assert_eq!(pad_right("hi", 5), "hi   ");
         // Styled text counts only visible length.
-        assert_eq!(pad_right("\u{1b}[31mhi\u{1b}[0m", 5), "\u{1b}[31mhi\u{1b}[0m   ");
+        assert_eq!(
+            pad_right("\u{1b}[31mhi\u{1b}[0m", 5),
+            "\u{1b}[31mhi\u{1b}[0m   "
+        );
         // No padding when already wide enough.
         assert_eq!(pad_right("longer", 3), "longer");
     }

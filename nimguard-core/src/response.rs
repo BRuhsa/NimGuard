@@ -37,11 +37,18 @@ pub fn error_envelope(
 }
 
 impl ErrorEnvelope {
-    pub fn new(message: &str, r#type: Option<&str>, code: Option<&str>, param: Option<&str>) -> Self {
+    pub fn new(
+        message: &str,
+        r#type: Option<&str>,
+        code: Option<&str>,
+        param: Option<&str>,
+    ) -> Self {
         Self {
             error: ErrorEnvelopeBody {
                 message: message.to_string(),
-                r#type: r#type.map(|s| s.to_string()).or(Some("server_error".to_string())),
+                r#type: r#type
+                    .map(|s| s.to_string())
+                    .or(Some("server_error".to_string())),
                 code: code.map(|s| s.to_string()),
                 param: param.map(|s| s.to_string()),
             },
@@ -128,7 +135,12 @@ mod tests {
 
     #[test]
     fn error_envelope_with_all_fields() {
-        let env = ErrorEnvelope::new("Rate limited", Some("rate_limited"), Some("429"), Some("requests"));
+        let env = ErrorEnvelope::new(
+            "Rate limited",
+            Some("rate_limited"),
+            Some("429"),
+            Some("requests"),
+        );
         let json = env.to_json().unwrap();
         let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
         assert_eq!(parsed["error"]["message"], "Rate limited");

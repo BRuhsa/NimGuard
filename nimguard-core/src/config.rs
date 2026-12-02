@@ -35,7 +35,9 @@ fn default_val(key: &str) -> Option<&'static str> {
 
 /// Resolve an environment value: explicit entry wins, then default, then none.
 fn env_val<'a>(env: &'a HashMap<String, String>, key: &str) -> Option<&'a str> {
-    env.get(key).map(String::as_str).or_else(|| default_val(key))
+    env.get(key)
+        .map(String::as_str)
+        .or_else(|| default_val(key))
 }
 
 /// Load an optional `.env` file into `env` without overriding existing vars.
@@ -204,11 +206,8 @@ pub fn load_config(env: &HashMap<String, String>) -> Result<Config, ConfigError>
     }
 
     // ---- NIM_BASE_URL ----
-    let base_url_raw = get("NIM_BASE_URL").unwrap_or_else(|| {
-        default_val("NIM_BASE_URL")
-            .unwrap()
-            .to_string()
-    });
+    let base_url_raw =
+        get("NIM_BASE_URL").unwrap_or_else(|| default_val("NIM_BASE_URL").unwrap().to_string());
     let base_url = match Url::parse(&base_url_raw) {
         Ok(u) => {
             if u.scheme() != "http" && u.scheme() != "https" {
@@ -237,9 +236,8 @@ pub fn load_config(env: &HashMap<String, String>) -> Result<Config, ConfigError>
     };
 
     // ---- listen host / port ----
-    let listen_host = get("LISTEN_HOST").unwrap_or_else(|| {
-        default_val("LISTEN_HOST").unwrap().to_string()
-    });
+    let listen_host =
+        get("LISTEN_HOST").unwrap_or_else(|| default_val("LISTEN_HOST").unwrap().to_string());
     let listen_port = match pos_int(
         "LISTEN_PORT",
         get("LISTEN_PORT")
@@ -267,7 +265,10 @@ pub fn load_config(env: &HashMap<String, String>) -> Result<Config, ConfigError>
         Ok(n) => n,
         Err(e) => {
             errors.push(e);
-            default_val("ASSUMED_RPM_CEILING").unwrap().parse::<u32>().unwrap()
+            default_val("ASSUMED_RPM_CEILING")
+                .unwrap()
+                .parse::<u32>()
+                .unwrap()
         }
     };
     let target_rpm = match pos_int(
@@ -293,7 +294,10 @@ pub fn load_config(env: &HashMap<String, String>) -> Result<Config, ConfigError>
         Ok(n) => n,
         Err(e) => {
             errors.push(e);
-            default_val("SAFETY_MARGIN").unwrap().parse::<f64>().unwrap()
+            default_val("SAFETY_MARGIN")
+                .unwrap()
+                .parse::<f64>()
+                .unwrap()
         }
     };
     let max_in_flight = match pos_int(
@@ -307,7 +311,10 @@ pub fn load_config(env: &HashMap<String, String>) -> Result<Config, ConfigError>
         Ok(n) => n,
         Err(e) => {
             errors.push(e);
-            default_val("MAX_IN_FLIGHT").unwrap().parse::<u32>().unwrap()
+            default_val("MAX_IN_FLIGHT")
+                .unwrap()
+                .parse::<u32>()
+                .unwrap()
         }
     };
     let max_queued = match pos_int(
@@ -349,7 +356,10 @@ pub fn load_config(env: &HashMap<String, String>) -> Result<Config, ConfigError>
         Ok(n) => n,
         Err(e) => {
             errors.push(e);
-            default_val("BASE_BACKOFF_MS").unwrap().parse::<u32>().unwrap()
+            default_val("BASE_BACKOFF_MS")
+                .unwrap()
+                .parse::<u32>()
+                .unwrap()
         }
     };
     let max_backoff_ms = match pos_int(
@@ -363,7 +373,10 @@ pub fn load_config(env: &HashMap<String, String>) -> Result<Config, ConfigError>
         Ok(n) => n,
         Err(e) => {
             errors.push(e);
-            default_val("MAX_BACKOFF_MS").unwrap().parse::<u32>().unwrap()
+            default_val("MAX_BACKOFF_MS")
+                .unwrap()
+                .parse::<u32>()
+                .unwrap()
         }
     };
     let request_timeout_ms = match pos_int(
@@ -377,14 +390,16 @@ pub fn load_config(env: &HashMap<String, String>) -> Result<Config, ConfigError>
         Ok(n) => n,
         Err(e) => {
             errors.push(e);
-            default_val("REQUEST_TIMEOUT_MS").unwrap().parse::<u32>().unwrap()
+            default_val("REQUEST_TIMEOUT_MS")
+                .unwrap()
+                .parse::<u32>()
+                .unwrap()
         }
     };
 
     // ---- log level ----
-    let log_level_raw = get("LOG_LEVEL").unwrap_or_else(|| {
-        default_val("LOG_LEVEL").unwrap().to_string()
-    });
+    let log_level_raw =
+        get("LOG_LEVEL").unwrap_or_else(|| default_val("LOG_LEVEL").unwrap().to_string());
     let log_level = log_level_raw.to_lowercase();
     if !matches!(log_level.as_str(), "debug" | "info" | "warn" | "error") {
         errors.push(format!(
@@ -393,9 +408,8 @@ pub fn load_config(env: &HashMap<String, String>) -> Result<Config, ConfigError>
     }
 
     // ---- persistence ----
-    let persistence_raw = get("PERSISTENCE_ENABLED").unwrap_or_else(|| {
-        default_val("PERSISTENCE_ENABLED").unwrap().to_string()
-    });
+    let persistence_raw = get("PERSISTENCE_ENABLED")
+        .unwrap_or_else(|| default_val("PERSISTENCE_ENABLED").unwrap().to_string());
     let persistence_lower = persistence_raw.to_lowercase();
     let (persistence_enabled, persistence_err) = match persistence_lower.as_str() {
         "true" => (true, None),
@@ -410,9 +424,8 @@ pub fn load_config(env: &HashMap<String, String>) -> Result<Config, ConfigError>
     if let Some(e) = persistence_err {
         errors.push(e);
     }
-    let persistence_path = get("PERSISTENCE_PATH").unwrap_or_else(|| {
-        default_val("PERSISTENCE_PATH").unwrap().to_string()
-    });
+    let persistence_path = get("PERSISTENCE_PATH")
+        .unwrap_or_else(|| default_val("PERSISTENCE_PATH").unwrap().to_string());
 
     // ---- cross-field invariants ----
     let effective_rpm_ceiling = std::cmp::max(
@@ -473,8 +486,7 @@ mod tests {
         env
     }
 
-    static TMP_COUNTER: std::sync::atomic::AtomicU64 =
-        std::sync::atomic::AtomicU64::new(0);
+    static TMP_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
     fn write_temp_env(contents: &str) -> std::path::PathBuf {
         let n = TMP_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);

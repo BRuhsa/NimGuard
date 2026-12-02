@@ -102,7 +102,12 @@ fn parse_rfc7231(date: &str) -> Result<i64, ()> {
     let day: u32 = dt_parts[0].parse().map_err(|_| ())?;
     let month = month_to_number(dt_parts[1]).ok_or(())?;
     let year: i32 = dt_parts[2].parse().map_err(|_| ())?;
-    let hour: u32 = dt_parts[3].split(':').next().unwrap_or("0").parse().map_err(|_| ())?;
+    let hour: u32 = dt_parts[3]
+        .split(':')
+        .next()
+        .unwrap_or("0")
+        .parse()
+        .map_err(|_| ())?;
     let minute: u32 = dt_parts[3]
         .split(':')
         .nth(1)
@@ -162,7 +167,11 @@ pub fn is_retryable_status(status: u16) -> bool {
 pub fn is_retryable_error(code: Option<&str>, status_code: Option<u16>) -> bool {
     // ECONNRESET, ENOTFOUND, ECONNREFUSED, etc.
     let retryable_codes = [
-        "ECONNRESET", "ENOTFOUND", "ECONNREFUSED", "EPIPE", "EAI_AGAIN",
+        "ECONNRESET",
+        "ENOTFOUND",
+        "ECONNREFUSED",
+        "EPIPE",
+        "EAI_AGAIN",
     ];
     if let Some(code) = code {
         if retryable_codes.contains(&code) {
@@ -228,7 +237,11 @@ pub fn decide_retry(
     if response_status.is_none() {
         if let Some(code) = error_code {
             let retryable_codes = [
-                "ECONNRESET", "ENOTFOUND", "ECONNREFUSED", "EPIPE", "EAI_AGAIN",
+                "ECONNRESET",
+                "ENOTFOUND",
+                "ECONNREFUSED",
+                "EPIPE",
+                "EAI_AGAIN",
             ];
             if !retryable_codes.contains(&code) {
                 return RetryDecision {

@@ -18,9 +18,9 @@ pub const VERTICAL_BLOCKS: &str = "▁▂▃▄▅▆▇█";
 
 /// Default color stops for braille charts: success → warn → error.
 pub const DEFAULT_COLOR_STOPS: [(f64, Color); 3] = [
-    (0.0, Color::Rgb(46, 255, 145)),   // neon green
-    (0.55, Color::Rgb(255, 220, 0)),   // neon yellow
-    (0.80, Color::Rgb(255, 59, 59)),   // neon red
+    (0.0, Color::Rgb(46, 255, 145)), // neon green
+    (0.55, Color::Rgb(255, 220, 0)), // neon yellow
+    (0.80, Color::Rgb(255, 59, 59)), // neon red
 ];
 
 /// Map a value in [0, 1] to a sparkline character.
@@ -36,7 +36,12 @@ pub fn sparkline(values: &[u64]) -> String {
     }
     let max = values.iter().max().copied().unwrap_or(0);
     if max <= 0 {
-        return SPARKLINE_CHARS.chars().next().unwrap_or('▁').to_string().repeat(values.len());
+        return SPARKLINE_CHARS
+            .chars()
+            .next()
+            .unwrap_or('▁')
+            .to_string()
+            .repeat(values.len());
     }
     values
         .iter()
