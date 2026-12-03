@@ -20,6 +20,9 @@ const FORBIDDEN_REQUEST_HEADERS: &[&str] = &[
     "transfer-encoding",
     "upgrade",
     "content-length", // recomputed for the request body
+    // The client may advertise encodings reqwest cannot decode. The proxy owns
+    // upstream decoding and inserts its own supported Accept-Encoding below.
+    "accept-encoding",
 ];
 
 /// Headers that must not be forwarded back to the client (hop-by-hop).
@@ -83,14 +86,20 @@ impl UpstreamError {
 /// Extract a transport error code from a `reqwest::Error`.
 ///
 /// Mirrors undici's `cause.code` chain walk in `src/upstream.js:204–212`.
-/// `reqwest::Error` exposes `is_timeout()` and `is_connect()` which cover the
-/// retryable transport error cases (ETIMEDOUT, ECONNREFUSED, ECONNRESET, etc.).
+/// Timeouts and connection failures retain their specific codes. An interrupted
+/// send or a response body that terminates before it can be decoded is treated
+/// like a connection reset: the upstream may already have processed the request,
+/// but the bounded retry policy is the best available recovery for these
+/// transient transport failures.
 fn extract_error_code(err: &reqwest::Error) -> Option<&str> {
     if err.is_timeout() {
         return Some("ETIMEDOUT");
     }
     if err.is_connect() {
         return Some("ECONNREFUSED");
+    }
+    if err.is_request() || err.is_body() || err.is_decode() {
+        return Some("ECONNRESET");
     }
     None
 }
@@ -151,9 +160,10 @@ impl UpstreamClient {
     /// Forward a request to the upstream NIM endpoint.
     ///
     /// Filters forbidden request headers, injects `Authorization: Bearer`,
-    /// sets `Accept: */*`, and applies the configured timeout. On transport
-    /// failure, normalizes the error code so the retry policy can decide.
-    /// The response body is buffered into memory.
+    /// sets `Accept: */*` and `Accept-Encoding: gzip`, and applies the
+    /// configured timeout. On transport failure, normalizes the error code so
+    /// the retry policy can decide. The response body is decoded and buffered
+    /// into memory.
     pub async fn request(
         &self,
         method: &str,
@@ -189,6 +199,13 @@ impl UpstreamClient {
         forward_headers
             .entry(header::ACCEPT)
             .or_insert(header::HeaderValue::from_static("*/*"));
+        // Advertise only what this reqwest build can transparently decode.
+        // Response Content-Encoding is stripped after decoding before the body
+        // is returned to the client.
+        forward_headers.insert(
+            header::ACCEPT_ENCODING,
+            header::HeaderValue::from_static("gzip"),
+        );
 
         let method = method
             .parse::<reqwest::Method>()
@@ -323,6 +340,92 @@ mod tests {
         // InvalidHeader is not a reqwest::Error, so code() returns None.
         let upstream_err = UpstreamError::InvalidHeader("bad".to_string());
         assert_eq!(upstream_err.code(), None);
+    }
+
+    #[tokio::test]
+    async fn request_advertises_only_supported_content_encoding() {
+        use std::io::{Read, Write};
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = [0; 4096];
+            let read = stream.read(&mut request).unwrap();
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}")
+                .unwrap();
+            String::from_utf8_lossy(&request[..read]).into_owned()
+        });
+
+        let client = make_test_client(&format!("http://{addr}/v1"));
+        let headers = [("accept-encoding".to_string(), "br, zstd".to_string())];
+        let response = client
+            .request("GET", "/models", &headers, None)
+            .await
+            .unwrap();
+        assert_eq!(response.body, b"{}");
+
+        let request = server.join().unwrap().to_ascii_lowercase();
+        assert!(
+            request.contains("\r\naccept-encoding: gzip\r\n"),
+            "unexpected request headers: {request}"
+        );
+    }
+
+    #[tokio::test]
+    async fn request_classifies_truncated_response_body_as_retryable() {
+        use std::io::{Read, Write};
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = [0; 4096];
+            let _ = stream.read(&mut request);
+            // Promise a 64-byte body, then close after only two bytes.
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 64\r\nConnection: close\r\n\r\n{}")
+                .unwrap();
+        });
+
+        let client = make_test_client(&format!("http://{addr}/v1"));
+        let err = match client.request("GET", "/models", &[], None).await {
+            Ok(_) => panic!("request unexpectedly succeeded"),
+            Err(err) => err,
+        };
+        server.join().unwrap();
+
+        assert!(
+            crate::retry::is_retryable_error(err.code(), None),
+            "truncated response should be retryable: {err}"
+        );
+    }
+
+    #[tokio::test]
+    async fn request_classifies_connection_closed_before_response_as_retryable() {
+        use std::io::Read;
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = [0; 4096];
+            let _ = stream.read(&mut request);
+            // Drop the connection without writing an HTTP response.
+        });
+
+        let client = make_test_client(&format!("http://{addr}/v1"));
+        let err = match client.request("GET", "/models", &[], None).await {
+            Ok(_) => panic!("request unexpectedly succeeded"),
+            Err(err) => err,
+        };
+        server.join().unwrap();
+
+        assert!(
+            crate::retry::is_retryable_error(err.code(), None),
+            "interrupted request should be retryable: {err}"
+        );
     }
 
     fn make_test_client(base_url: &str) -> UpstreamClient {

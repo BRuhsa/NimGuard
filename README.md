@@ -90,7 +90,7 @@ NimGuard normalizes the path before forwarding.
 - OpenAI-compatible proxying for chat completions and model listing
 - Rolling RPM limit with a separate in-flight concurrency limit
 - FIFO queue with configurable depth
-- HTTP 429 handling with `Retry-After`, exponential backoff, and jitter
+- HTTP 429 and transient transport-failure handling with `Retry-After`, exponential backoff, and jitter
 - Adaptive rate reduction and gradual recovery
 - Streaming and non-streaming responses
 - Live status endpoint and pinned terminal dashboard

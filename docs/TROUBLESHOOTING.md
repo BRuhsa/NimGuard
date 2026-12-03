@@ -25,6 +25,12 @@ curl http://127.0.0.1:8765/_/status
 
 Set a valid `NIM_BASE_URL` in `.env` and verify `NIM_API_KEY`.
 
+## HTTP 502 after `error decoding response body` or `error sending request`
+
+These reqwest errors mean the upstream response body ended before it could be decoded, or the connection failed while the request was being sent. NimGuard classifies both as transient transport failures and retries them with bounded backoff. Look for `upstream retry scheduled` warnings and check `metrics.retries` at `/_/status`.
+
+A final 502 means the failure continued through `MAX_RETRIES`. Check upstream availability and network stability. If large or streaming responses are cut off, increase `REQUEST_TIMEOUT_MS`; the default is 60000 ms. The proxy advertises only `Accept-Encoding: gzip` upstream because it decodes the body before forwarding it, regardless of the encodings requested by the client.
+
 ## Requests bypass the proxy
 
 Set the client base URL to:

@@ -35,9 +35,9 @@ The scheduler is shared by every client connected to one NimGuard process. It is
 
 ## Retries
 
-NimGuard retries 429 and configured transient errors (`408`, `429`, `500`, `502`, `503`, `504`). It uses `Retry-After` when present, then bounded exponential backoff with jitter.
+NimGuard retries configured transient statuses (`408`, `429`, `500`, `502`, `503`, `504`) and transient transport failures, including timeouts, connection failures, interrupted sends, and response bodies that terminate before they can be decoded. It uses `Retry-After` when present, then bounded exponential backoff with jitter.
 
-Retries stop when the attempt limit is reached or the client disconnects.
+Retries stop when the attempt limit is reached or the client disconnects. Each scheduled retry emits an `upstream retry scheduled` warning with the attempt number, delay, and sanitized status or transport error; request bodies and authorization headers are not logged.
 
 ## Adaptive control
 

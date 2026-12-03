@@ -371,6 +371,14 @@ mod tests {
     }
 
     #[test]
+    fn decide_retry_retries_connection_reset_without_response() {
+        let d = decide_retry(0, 3, None, None, Some("ECONNRESET"), 1000, 30000);
+        assert!(d.retryable);
+        assert_eq!(d.reason, "transient error ECONNRESET");
+        assert!(d.delay_ms >= 1000);
+    }
+
+    #[test]
     fn decide_retry_applies_bounded_exponential_backoff_with_jitter() {
         let d0 = decide_retry(0, 3, Some(503), None, None, 1000, 30000);
         let d1 = decide_retry(1, 3, Some(503), None, None, 1000, 30000);

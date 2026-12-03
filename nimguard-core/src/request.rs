@@ -403,6 +403,13 @@ async fn dispatch<C: Clock + Default>(
 
                     metrics.record_retry();
                     attempt += 1;
+                    tracing::warn!(
+                        attempt,
+                        delay_ms = decision.delay_ms,
+                        status = upstream_response.status_code,
+                        reason = %decision.reason,
+                        "upstream retry scheduled"
+                    );
                     scheduler.pause(decision.delay_ms);
                     adaptive.on_throttle(None);
 
@@ -466,6 +473,13 @@ async fn dispatch<C: Clock + Default>(
 
                 metrics.record_retry();
                 attempt += 1;
+                tracing::warn!(
+                    attempt,
+                    delay_ms = decision.delay_ms,
+                    error = %err,
+                    reason = %decision.reason,
+                    "upstream retry scheduled"
+                );
                 scheduler.pause(decision.delay_ms);
                 adaptive.on_throttle(None);
 
@@ -488,6 +502,7 @@ async fn wait_for_rate_slot(scheduler: &Scheduler) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::scheduler::SystemClock;
 
     #[tokio::test]
     async fn request_run_settle_completed() {
@@ -584,6 +599,61 @@ mod tests {
             snap.attempts,
             snap.completions + snap.failures + snap.abandoned
         );
+    }
+
+    #[tokio::test]
+    async fn handle_api_request_retries_truncated_body_then_succeeds() {
+        use std::io::{Read, Write};
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            for attempt in 0..2 {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut request = [0; 4096];
+                let _ = stream.read(&mut request);
+                if attempt == 0 {
+                    // Force reqwest's "error decoding response body" path.
+                    stream
+                        .write_all(
+                            b"HTTP/1.1 200 OK\r\nContent-Length: 64\r\nConnection: close\r\n\r\n{}",
+                        )
+                        .unwrap();
+                } else {
+                    stream
+                        .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 11\r\nConnection: close\r\n\r\n{\"ok\":true}")
+                        .unwrap();
+                }
+            }
+        });
+
+        let scheduler = Scheduler::new(SystemClock, 60000, 2, 2, 60000);
+        let mut adaptive = AdaptiveRateController::new(60000, Some(60000), None, None, None, None);
+        let mut metrics = Metrics::new(SystemClock);
+        let upstream = UpstreamClient::new(&format!("http://{addr}/v1"), "test-key", 5000).unwrap();
+
+        let result = handle_api_request(
+            &scheduler,
+            &mut adaptive,
+            &mut metrics,
+            &upstream,
+            1,
+            "POST",
+            "/v1/chat/completions",
+            Some(br#"{"model":"test"}"#.to_vec()),
+        )
+        .await;
+
+        let response = match result {
+            PipelineResult::Response(response) => response,
+            PipelineResult::ClientGone => panic!("client unexpectedly disconnected"),
+        };
+        assert_eq!(response.status_code, 200);
+        assert_eq!(response.body, br#"{"ok":true}"#);
+        let snapshot = metrics.snapshot();
+        assert_eq!(snapshot.retries, 1);
+        assert_eq!(snapshot.completions, 1);
+        server.join().unwrap();
     }
 
     #[tokio::test]

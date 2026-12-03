@@ -27,6 +27,12 @@
 - Footer clock and terminal width; pause-aware key hints
 - Keyboard controls: pause/resume (`p`), clear logs (`c`), refresh (`r`), help (`h` / `?`)
 
+### Fixed
+
+- Retry interrupted upstream sends and truncated or undecodable response bodies with the existing bounded backoff instead of returning an immediate 502.
+- Advertise only `Accept-Encoding: gzip` upstream so client-requested encodings that reqwest cannot decode are not forwarded.
+- Log scheduled upstream retries without exposing authorization headers or request bodies.
+
 ### Changed
 
 - Migrated the interactive terminal dashboard to an Ink TUI with responsive panels, bounded recent logs, and keyboard exit controls.

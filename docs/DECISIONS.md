@@ -20,7 +20,7 @@ The rolling window avoids boundary bursts. Interval pacing keeps parallel client
 
 ## Bounded retries
 
-HTTP 429 responses and transient upstream errors use bounded retries.
+HTTP 429 responses and transient upstream errors use bounded retries. Interrupted request sends and truncated or otherwise undecodable response bodies are classified as connection resets so they follow the same retry policy instead of immediately becoming a 502.
 
 Retry-After headers take priority. Otherwise NimGuard uses capped exponential backoff and jitter.
 
